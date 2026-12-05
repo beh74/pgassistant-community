@@ -10,15 +10,38 @@ from unittest.mock import patch
 
 def load_advisor():
     root = Path(__file__).resolve().parents[1] / "apps" / "home"
-    with patch.dict(sys.modules):
-        for name in ("apps", "apps.home", "apps.home.database"):
+    package_name = "advisor_unit_test"
+    module_names = [
+        package_name,
+        f"{package_name}.home",
+        f"{package_name}.home.database",
+        f"{package_name}.home.query_column_usage",
+        *(f"{package_name}.home.{name}" for name in (
+            "index_advisor_thresholds", "alalyze_advisor_helpers", "analyze_advisor"
+        )),
+    ]
+    missing = object()
+    previous = {name: sys.modules.get(name, missing) for name in module_names}
+    try:
+        for name in (package_name, f"{package_name}.home", f"{package_name}.home.database"):
             sys.modules[name] = types.ModuleType(name)
+        usage_module = types.ModuleType(f"{package_name}.home.query_column_usage")
+        usage_module.extract_table_column_roles = lambda *_args, **_kwargs: {
+            "roles": {}, "ambiguous_columns": [], "parse_error": False, "wildcard": False,
+        }
+        sys.modules[usage_module.__name__] = usage_module
         for name in ("index_advisor_thresholds", "alalyze_advisor_helpers", "analyze_advisor"):
-            spec = importlib.util.spec_from_file_location("apps.home." + name, root / (name + ".py"))
+            spec = importlib.util.spec_from_file_location(f"{package_name}.home.{name}", root / (name + ".py"))
             module = importlib.util.module_from_spec(spec)
             sys.modules[spec.name] = module
             spec.loader.exec_module(module)
         return module
+    finally:
+        for name, old_module in previous.items():
+            if old_module is missing:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = old_module
 
 
 advisor = load_advisor()
@@ -211,6 +234,87 @@ class IndexedScanTests(unittest.TestCase):
         name = sql.split('"')[1]
         self.assertTrue(name.endswith("_2"))
         self.assertLessEqual(len(name.encode()), 63)
+
+    def test_parses_include_columns_separately_from_index_keys(self):
+        indexdef = (
+            'CREATE INDEX ix ON public.orders USING btree '
+            '(customer_id, lower(name)) INCLUDE ("order total", created_at)'
+        )
+        self.assertEqual(helpers.parse_index_columns(indexdef), ["customer_id", "lower(name)"])
+        self.assertEqual(helpers.parse_index_include_columns(indexdef), ["order total", "created_at"])
+        sql = helpers.build_create_covering_index_sql(
+            "public", "orders", ["customer_id"], ["created_at"]
+        )
+        self.assertIn('USING btree ("customer_id") INCLUDE ("created_at")', sql)
+
+    def test_used_index_without_residual_filter_can_get_covering_variant(self):
+        index = dict(
+            index_name="orders_customer_idx",
+            columns=["customer_id"],
+            include_columns=[],
+            indexdef="CREATE INDEX orders_customer_idx ON public.orders USING btree (customer_id)",
+        )
+        meta = helpers.TableMeta(
+            "public", "orders", 100000, 1000, 8192000, [index],
+            column_widths={"customer_id": 4, "order_id": 8, "ship_country": 12},
+            column_null_fractions={"customer_id": 0, "order_id": 0, "ship_country": 0.1},
+            all_visible_fraction=0.95,
+        )
+        finding = helpers.ScanFinding(
+            schema="public", table="orders", alias="o", node_type="Index Scan",
+            index_name="orders_customer_idx", index_cond="(o.customer_id = $1)",
+            recheck_cond=None, filter_expr=None, actual_rows=500, plan_rows=500,
+            actual_loops=100, startup_cost=0, total_cost=100, rows_removed_by_filter=0,
+            shared_hit_blocks=0, shared_read_blocks=0, actual_total_time=1,
+        )
+        stats = helpers.QueryStats(
+            "42", 2000, 1000000, 10000, 5, 1, 10, 1, 1000, 500, 0, 0, 0,
+        )
+        with patch.object(advisor.query_column_usage, "extract_table_column_roles", return_value={
+            "roles": {"customer_id": ["filter"], "order_id": ["projection"], "ship_country": ["projection"]},
+            "ambiguous_columns": [], "parse_error": False, "wildcard": False,
+        }):
+            rec = advisor.evaluate_covering_index_candidate(
+                finding, meta, "SELECT o.order_id, o.ship_country FROM public.orders o WHERE o.customer_id = $1", stats
+            )
+
+        self.assertIsNotNone(rec)
+        self.assertEqual(rec.recommendation_type, "covering_index")
+        self.assertEqual(rec.include_columns, ["order_id", "ship_country"])
+        self.assertIn('INCLUDE ("order_id", "ship_country")', rec.create_index_sql)
+        self.assertEqual(rec.confidence, "review")
+
+    def test_skips_existing_covering_index_and_unfavorable_metadata(self):
+        index = dict(
+            index_name="orders_customer_idx", columns=["customer_id"],
+            include_columns=["order_id"],
+            indexdef="CREATE INDEX orders_customer_idx ON public.orders USING btree (customer_id) INCLUDE (order_id)",
+        )
+        meta = helpers.TableMeta(
+            "public", "orders", 100000, 1000, 8192000, [index],
+            column_widths={"customer_id": 4, "order_id": 8, "ship_country": 12},
+            column_null_fractions={"customer_id": 0, "order_id": 0, "ship_country": 0},
+            all_visible_fraction=0.95,
+        )
+        finding = helpers.ScanFinding(
+            schema="public", table="orders", alias="o", node_type="Index Scan",
+            index_name="orders_customer_idx", index_cond="(o.customer_id = $1)",
+            recheck_cond=None, filter_expr=None, actual_rows=500, plan_rows=500,
+            actual_loops=100, startup_cost=0, total_cost=100, rows_removed_by_filter=0,
+            shared_hit_blocks=0, shared_read_blocks=0, actual_total_time=1,
+        )
+        stats = helpers.QueryStats("42", 2000, 10000, 10000, 5, 1, 10, 1, 1000, 500, 0, 0, 0)
+        with patch.object(advisor.query_column_usage, "extract_table_column_roles", return_value={
+            "roles": {"customer_id": ["filter"], "order_id": ["projection"]},
+            "ambiguous_columns": [], "parse_error": False, "wildcard": False,
+        }):
+            self.assertIsNone(advisor.evaluate_covering_index_candidate(finding, meta, "SELECT ...", stats))
+
+            # A recently modified table is a poor candidate for an index-only scan.
+            index["include_columns"] = []
+            index["indexdef"] = "CREATE INDEX orders_customer_idx ON public.orders USING btree (customer_id)"
+            meta.all_visible_fraction = 0.1
+            self.assertIsNone(advisor.evaluate_covering_index_candidate(finding, meta, "SELECT ...", stats))
 
 
 if __name__ == "__main__":

@@ -111,6 +111,17 @@ document.addEventListener("DOMContentLoaded", function () {
     return el;
   }
 
+  function formatBytes(value) {
+    let bytes = Number(value) || 0;
+    const units = ["B", "KiB", "MiB", "GiB"];
+    let unit = 0;
+    while (bytes >= 1024 && unit < units.length - 1) {
+      bytes /= 1024;
+      unit++;
+    }
+    return `${bytes.toFixed(unit ? 1 : 0)} ${units[unit]}`;
+  }
+
   async function copyText(value, button, originalLabel) {
     try {
       await navigator.clipboard.writeText(value || "");
@@ -140,6 +151,10 @@ document.addEventListener("DOMContentLoaded", function () {
         lines.push(`Type: ${(rec.recommendation_type || "index recommendation").replaceAll("_", " ")}`);
         if (rec.candidate_columns && rec.candidate_columns.length) {
           lines.push(`Columns: ${rec.candidate_columns.join(", ")}`);
+        }
+        if (rec.include_columns && rec.include_columns.length) {
+          lines.push(`INCLUDE: ${rec.include_columns.join(", ")}`);
+          lines.push(`Estimated payload: about ${formatBytes(rec.estimated_include_bytes)}`);
         }
         lines.push(`Reason: ${rec.reason || ""}`);
         if (rec.create_index_sql) {
@@ -182,6 +197,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
     if (rec.candidate_columns && rec.candidate_columns.length) {
       appendText(box, "div", "query-index-rec-meta", `Columns: ${rec.candidate_columns.join(", ")}`);
+    }
+    if (rec.include_columns && rec.include_columns.length) {
+      appendText(box, "div", "query-index-rec-meta", `INCLUDE: ${rec.include_columns.join(", ")}`);
+      appendText(box, "div", "query-index-rec-meta", `Estimated payload: about ${formatBytes(rec.estimated_include_bytes)}`);
     }
 
     if (rec.create_index_sql) {

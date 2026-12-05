@@ -2,7 +2,7 @@
 
 import json
 import re
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field as dataclass_field
 from typing import Any, Dict, List, Optional
 
 from pglast import ast, enums, parse_sql, scan
@@ -25,6 +25,12 @@ class TableMeta:
     relpages: int
     table_bytes: int
     indexes: List[Dict[str, Any]]
+    column_widths: Dict[str, int] = dataclass_field(default_factory=dict)
+    column_null_fractions: Dict[str, float] = dataclass_field(default_factory=dict)
+    all_visible_fraction: Optional[float] = None
+    n_tup_upd: int = 0
+    n_tup_hot_upd: int = 0
+    server_version_num: int = 0
 
 
 @dataclass
@@ -172,6 +178,8 @@ class Recommendation:
     reason: str
     filter_expr: Optional[str] = None
     candidate_columns: Optional[List[str]] = None
+    include_columns: Optional[List[str]] = None
+    estimated_include_bytes: Optional[int] = None
     candidate_order_columns: Optional[List[Dict[str, str]]] = None
     candidate_group_columns: Optional[List[str]] = None
     recommendation_type: Optional[str] = None
@@ -489,9 +497,14 @@ def load_table_meta(con, schema: str, table: str) -> Optional[TableMeta]:
             c.relname,
             COALESCE(c.reltuples, 0)::float8 AS reltuples,
             COALESCE(c.relpages, 0)::int AS relpages,
-            pg_table_size(c.oid)::bigint AS table_bytes
+            pg_table_size(c.oid)::bigint AS table_bytes,
+            COALESCE(c.relallvisible, 0)::int AS relallvisible,
+            COALESCE(st.n_tup_upd, 0)::bigint AS n_tup_upd,
+            COALESCE(st.n_tup_hot_upd, 0)::bigint AS n_tup_hot_upd,
+            current_setting('server_version_num')::int AS server_version_num
         FROM pg_class c
         JOIN pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_stat_all_tables st ON st.relid = c.oid
         WHERE n.nspname = %s
           AND c.relname = %s
           AND c.relkind IN ('r', 'p')
@@ -503,7 +516,8 @@ def load_table_meta(con, schema: str, table: str) -> Optional[TableMeta]:
             idx.relname AS index_name,
             i.indisunique AS is_unique,
             i.indisprimary AS is_primary,
-            pg_get_indexdef(i.indexrelid) AS indexdef
+            pg_get_indexdef(i.indexrelid) AS indexdef,
+            pg_relation_size(i.indexrelid)::bigint AS index_bytes
         FROM pg_index i
         JOIN pg_class idx ON idx.oid = i.indexrelid
         JOIN pg_class tbl ON tbl.oid = i.indrelid
@@ -521,7 +535,7 @@ def load_table_meta(con, schema: str, table: str) -> Optional[TableMeta]:
 
         cur.execute(idx_sql, (schema, table))
         indexes = []
-        for index_name, is_unique, is_primary, indexdef in cur.fetchall():
+        for index_name, is_unique, is_primary, indexdef, index_bytes in cur.fetchall():
             indexes.append(
                 {
                     "index_name": index_name,
@@ -529,16 +543,46 @@ def load_table_meta(con, schema: str, table: str) -> Optional[TableMeta]:
                     "is_primary": bool(is_primary),
                     "indexdef": indexdef,
                     "columns": parse_index_columns(indexdef),
+                    "include_columns": parse_index_include_columns(indexdef),
+                    "index_bytes": int(index_bytes or 0),
                 }
             )
 
+        cur.execute(
+            """
+            SELECT a.attname, COALESCE(s.avg_width, 0), COALESCE(s.null_frac, 0)
+            FROM pg_catalog.pg_attribute AS a
+            JOIN pg_catalog.pg_class AS c ON c.oid = a.attrelid
+            JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+            LEFT JOIN pg_catalog.pg_stats AS s
+              ON s.schemaname = n.nspname
+             AND s.tablename = c.relname
+             AND s.attname = a.attname
+            WHERE n.nspname = %s AND c.relname = %s
+              AND a.attnum > 0 AND NOT a.attisdropped
+            ORDER BY a.attnum
+            """,
+            (schema, table),
+        )
+        column_rows = cur.fetchall()
+
+    relpages = int(row[3])
+    all_visible_fraction = (
+        min(max(float(row[5]) / relpages, 0.0), 1.0) if relpages > 0 else None
+    )
     return TableMeta(
         schema=row[0],
         table=row[1],
         reltuples=float(row[2]),
-        relpages=int(row[3]),
+        relpages=relpages,
         table_bytes=int(row[4]),
         indexes=indexes,
+        column_widths={str(name): int(width or 0) for name, width, _null_frac in column_rows},
+        column_null_fractions={str(name): float(null_frac or 0) for name, _width, null_frac in column_rows},
+        all_visible_fraction=all_visible_fraction,
+        n_tup_upd=int(row[6] or 0),
+        n_tup_hot_upd=int(row[7] or 0),
+        server_version_num=int(row[8] or 0),
     )
 
 
@@ -549,20 +593,82 @@ def parse_index_columns(indexdef: str) -> List[str]:
     Simple definition format:
     CREATE INDEX ... ON schema.table USING btree (col1, col2)
     """
-    m = re.search(r"\((.+)\)", indexdef)
-    if not m:
+    key_group = _index_definition_group(
+        indexdef, r"\bUSING\s+[A-Za-z0-9_]+\s*\("
+    )
+    if key_group is None:
         return []
+    return [_simple_index_column(part) for part in _split_index_column_list(key_group)]
 
-    inside = m.group(1)
-    parts = [p.strip() for p in inside.split(",")]
 
-    columns: List[str] = []
-    for part in parts:
-        cleaned = re.sub(r"\s+(ASC|DESC)\b.*$", "", part, flags=re.IGNORECASE).strip()
-        cleaned = cleaned.strip('"')
-        columns.append(cleaned)
+def parse_index_include_columns(indexdef: str) -> List[str]:
+    """Return simple payload column names from a CREATE INDEX definition."""
+    include_group = _index_definition_group(indexdef, r"\bINCLUDE\s*\(")
+    if include_group is None:
+        return []
+    return [_simple_index_column(part) for part in _split_index_column_list(include_group)]
 
-    return columns
+
+def _index_definition_group(indexdef: str, pattern: str) -> Optional[str]:
+    match = re.search(pattern, indexdef or "", flags=re.IGNORECASE)
+    if not match:
+        return None
+    opening = indexdef.find("(", match.start(), match.end())
+    depth = 0
+    quoted = False
+    i = opening
+    while i < len(indexdef):
+        char = indexdef[i]
+        if char == '"':
+            if quoted and i + 1 < len(indexdef) and indexdef[i + 1] == '"':
+                i += 2
+                continue
+            quoted = not quoted
+        elif not quoted:
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    return indexdef[opening + 1:i]
+        i += 1
+    return None
+
+
+def _split_index_column_list(value: str) -> List[str]:
+    parts = []
+    start = 0
+    depth = 0
+    quoted = False
+    i = 0
+    while i < len(value):
+        char = value[i]
+        if char == '"':
+            if quoted and i + 1 < len(value) and value[i + 1] == '"':
+                i += 2
+                continue
+            quoted = not quoted
+        elif not quoted:
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+            elif char == "," and depth == 0:
+                parts.append(value[start:i].strip())
+                start = i + 1
+        i += 1
+    if value[start:].strip():
+        parts.append(value[start:].strip())
+    return parts
+
+
+def _simple_index_column(value: str) -> str:
+    cleaned = re.sub(r"\s+(ASC|DESC)\b.*$", "", value.strip(), flags=re.IGNORECASE).strip()
+    match = re.match(r'^("(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)\s*$', cleaned)
+    if match:
+        identifier = match.group(1)
+        return identifier[1:-1].replace('""', '"') if identifier.startswith('"') else identifier
+    return cleaned.strip('"')
 
 
 # --------------------------------------------------------------------
@@ -1525,6 +1631,18 @@ def find_index_columns(indexes: List[Dict[str, Any]], index_name: Optional[str])
     return []
 
 
+def find_index_include_columns(indexes: List[Dict[str, Any]], index_name: Optional[str]) -> List[str]:
+    """Return payload columns for a named existing index."""
+    if not index_name:
+        return []
+    for idx in indexes:
+        if idx.get("index_name") == index_name:
+            if "include_columns" in idx:
+                return [str(column).strip('"') for column in idx.get("include_columns") or []]
+            return parse_index_include_columns(idx.get("indexdef") or "")
+    return []
+
+
 def candidate_adds_columns_to_used_index(
     used_index_columns: List[str],
     candidate_columns: List[str],
@@ -1816,6 +1934,32 @@ def build_create_index_sql(
         suffix_number += 1
     cols_sql = ", ".join(quote_identifier(c) for c in columns)
     return f'CREATE INDEX CONCURRENTLY {quote_identifier(idx_name)} ON {quote_identifier(schema)}.{quote_identifier(table)} ({cols_sql});'
+
+
+def build_create_covering_index_sql(
+    schema: str,
+    table: str,
+    key_columns: List[str],
+    include_columns: List[str],
+    existing_indexes: Optional[List[Dict[str, Any]]] = None,
+) -> str:
+    """Build a concurrent B-tree index with explicit payload columns."""
+    key_name = "_".join(key_columns)
+    base_name = f"pga_idx_{table}_{key_name}_cover"
+    idx_name = base_name.encode("utf-8")[:63].decode("utf-8", errors="ignore")
+    existing_names = {idx.get("index_name") for idx in existing_indexes or []}
+    suffix_number = 2
+    while idx_name in existing_names:
+        suffix = f"_{suffix_number}"
+        idx_name = base_name.encode("utf-8")[:63 - len(suffix)].decode("utf-8", errors="ignore") + suffix
+        suffix_number += 1
+    keys_sql = ", ".join(quote_identifier(column) for column in key_columns)
+    include_sql = ", ".join(quote_identifier(column) for column in include_columns)
+    return (
+        f'CREATE INDEX CONCURRENTLY {quote_identifier(idx_name)} '
+        f'ON {quote_identifier(schema)}.{quote_identifier(table)} USING btree ({keys_sql}) '
+        f'INCLUDE ({include_sql});'
+    )
 
 
 def is_high_workload(query_stats: Optional[QueryStats]) -> bool:

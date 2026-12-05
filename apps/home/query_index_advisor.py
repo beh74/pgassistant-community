@@ -177,6 +177,7 @@ def analyze_top_ranked_query_indexes(
                 plan_json,
                 db_config,
                 queryid,
+                query_text=sqlhelper.normalize_query_for_parameter_analysis(query),
             )
 
             recommendations = _sort_recommendations(

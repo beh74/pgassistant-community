@@ -29,6 +29,10 @@ def _column_parts(column):
     return [item.sval for item in column.fields or () if isinstance(item, ast.String)]
 
 
+def _is_star_reference(column):
+    return any(type(item).__name__ == "A_Star" for item in column.fields or ())
+
+
 def _target_aliases(statement, schema_name, table_name):
     aliases = {table_name.casefold(), f"{schema_name}.{table_name}".casefold()}
     target_ranges = []
@@ -66,6 +70,7 @@ def extract_table_column_roles(query, schema_name, table_name, table_columns):
     target_columns = set(table_columns or ())
     roles = defaultdict(set)
     ambiguous = set()
+    wildcard = False
     try:
         statements = parse_sql(query)
     except (PglastParseError, ValueError, TypeError):
@@ -78,6 +83,14 @@ def extract_table_column_roles(query, schema_name, table_name, table_columns):
             continue
         physical_ranges = [item for item in _walk(statement) if isinstance(item, ast.RangeVar)]
         allow_unqualified = len(physical_ranges) == 1
+
+        for item in _walk(statement):
+            if not isinstance(item, ast.ColumnRef) or not _is_star_reference(item):
+                continue
+            parts = _column_parts(item)
+            qualifier = parts[-1].casefold() if parts else ""
+            if not qualifier or qualifier in aliases:
+                wildcard = True
 
         contextual_nodes = {
             "filter": [getattr(statement, "whereClause", None), getattr(statement, "havingClause", None)],
@@ -121,6 +134,7 @@ def extract_table_column_roles(query, schema_name, table_name, table_columns):
         "roles": {column: sorted(values, key=ROLE_ORDER.index) for column, values in roles.items()},
         "ambiguous_columns": sorted(ambiguous - set(roles)),
         "parse_error": False,
+        "wildcard": wildcard,
     }
 
 

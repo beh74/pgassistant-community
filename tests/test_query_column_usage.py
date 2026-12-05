@@ -34,6 +34,23 @@ class QueryColumnUsageTests(unittest.TestCase):
         self.assertIn("id", result["ambiguous_columns"])
         self.assertIn("join", result["roles"]["customer_id"])
 
+    def test_detects_wildcards_for_covering_index_analysis(self):
+        for query in (
+            "SELECT * FROM public.orders o",
+            "SELECT o.* FROM public.orders o",
+        ):
+            with self.subTest(query=query):
+                result = extract_table_column_roles(
+                    query, "public", "orders", ["id", "customer_id"]
+                )
+                self.assertTrue(result["wildcard"])
+
+        other_table_star = extract_table_column_roles(
+            "SELECT c.* FROM public.orders o JOIN public.customers c ON c.id=o.id",
+            "public", "orders", ["id", "customer_id"],
+        )
+        self.assertFalse(other_table_star["wildcard"])
+
     def test_aggregates_pgss_calls(self):
         result = build_table_usage(
             [{

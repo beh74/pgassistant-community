@@ -8,12 +8,14 @@ from typing import Any, Dict, List, Optional
 from . import index_advisor_thresholds as thresholds
 from . import database
 from . import alalyze_advisor_helpers as helpers
+from . import query_column_usage
 
 
 def analyze_plan_for_safe_indexes(
     plan_json: Any,
     session: Dict[str, Any],
     queryid: int | str | None = None,
+    query_text: str | None = None,
 ) -> Dict[str, Any]:
     """
     Analyzes an EXPLAIN ANALYZE FORMAT JSON plan and proposes "safe only" indexes.
@@ -88,6 +90,12 @@ def analyze_plan_for_safe_indexes(
 
             rec = evaluate_scan_candidate(con, finding, meta, query_stats)
             recommendations.append(rec)
+
+            covering_rec = evaluate_covering_index_candidate(
+                finding, meta, query_text, query_stats
+            )
+            if covering_rec is not None:
+                recommendations.append(covering_rec)
 
         # ------------------------------------------------------------
         # ORDER BY / Sort-based recommendations
@@ -214,6 +222,139 @@ def load_candidate_stats_reason(
         schema,
         table,
         candidate_columns,
+    )
+
+
+def evaluate_covering_index_candidate(
+    finding: helpers.ScanFinding,
+    meta: helpers.TableMeta,
+    query_text: Optional[str],
+    query_stats: Optional[helpers.QueryStats] = None,
+) -> Optional[helpers.Recommendation]:
+    """Suggest a conservative INCLUDE variant for a frequently used Index Scan."""
+    if (
+        finding.node_type != "Index Scan"
+        or not finding.index_name
+        or not query_text
+        or not helpers.is_high_workload(query_stats)
+    ):
+        return None
+
+    used_index = next(
+        (idx for idx in meta.indexes if idx.get("index_name") == finding.index_name),
+        None,
+    )
+    if not used_index:
+        return None
+    if meta.server_version_num and meta.server_version_num < 110000:
+        return None
+    indexdef = str(used_index.get("indexdef") or "")
+    if not re.search(r"\bUSING\s+btree\b", indexdef, flags=re.IGNORECASE):
+        return None
+
+    key_columns = [str(column).strip('"') for column in used_index.get("columns") or []]
+    if not key_columns or not meta.column_widths:
+        return None
+
+    usage = query_column_usage.extract_table_column_roles(
+        query_text,
+        finding.schema,
+        finding.table,
+        list(meta.column_widths),
+    )
+    if (
+        usage.get("parse_error")
+        or usage.get("wildcard")
+        or usage.get("ambiguous_columns")
+    ):
+        return None
+
+    required_columns = set(usage.get("roles") or {})
+    if not required_columns:
+        return None
+
+    used_include_columns = set(
+        helpers.find_index_include_columns(meta.indexes, finding.index_name)
+    )
+    already_covered = set(key_columns) | used_include_columns
+    missing_columns = sorted(required_columns - already_covered)
+    if not missing_columns:
+        return None
+
+    # Do not recommend a second covering index when another compatible index
+    # on the same table already provides the query's required columns.
+    for existing in meta.indexes:
+        existing_keys = [str(column).strip('"') for column in existing.get("columns") or []]
+        if not existing_keys or existing_keys[:len(key_columns)] != key_columns:
+            continue
+        existing_payload = set(existing.get("include_columns") or [])
+        if required_columns.issubset(set(existing_keys) | existing_payload):
+            return None
+
+    if meta.all_visible_fraction is None or meta.all_visible_fraction < thresholds.COVERING_INDEX_MIN_ALL_VISIBLE_FRACTION:
+        return None
+
+    widths = []
+    for column in missing_columns:
+        width = meta.column_widths.get(column)
+        null_fraction = meta.column_null_fractions.get(column)
+        if width is None or width <= 0 or null_fraction is None:
+            return None
+        widths.append((column, width, null_fraction))
+
+    estimated_width_per_row = sum(
+        max(width * (1.0 - null_fraction), 0.0) + 2.0
+        for _column, width, null_fraction in widths
+    )
+    estimated_payload_bytes = int(round(max(meta.reltuples, 0) * estimated_width_per_row))
+    if (
+        estimated_width_per_row > thresholds.COVERING_INDEX_MAX_PAYLOAD_BYTES_PER_ROW
+        or estimated_payload_bytes > thresholds.COVERING_INDEX_MAX_ESTIMATED_PAYLOAD_BYTES
+    ):
+        return None
+
+    hot_ratio = (
+        meta.n_tup_hot_upd / meta.n_tup_upd if meta.n_tup_upd > 0 else None
+    )
+    reason = (
+        f'The frequently used Index Scan uses "{finding.index_name}", but that index '
+        f'does not store {", ".join(missing_columns)} required by this query. '
+        f"The estimated payload is about {estimated_payload_bytes:,} bytes "
+        f"({estimated_width_per_row:.1f} bytes per row across {max(meta.reltuples, 0):,.0f} rows). "
+        "A covering B-tree variant could make an Index Only Scan possible when the "
+        "relevant heap pages remain all-visible. This is a review candidate: the plan "
+        "does not confirm the runtime benefit."
+    )
+    if hot_ratio is not None:
+        reason += (
+            f" Table HOT update ratio is {hot_ratio:.0%} "
+            f"({meta.n_tup_hot_upd:,}/{meta.n_tup_upd:,}); included-column updates "
+            "can add index write work and prevent HOT updates."
+        )
+
+    return helpers.Recommendation(
+        schema=finding.schema,
+        table=finding.table,
+        confidence="review",
+        reason=reason,
+        candidate_columns=key_columns,
+        include_columns=missing_columns,
+        estimated_include_bytes=estimated_payload_bytes,
+        recommendation_type="covering_index",
+        create_index_sql=helpers.build_create_covering_index_sql(
+            finding.schema,
+            finding.table,
+            key_columns,
+            missing_columns,
+            meta.indexes,
+        ),
+        node_type=finding.node_type,
+        access_path=finding.node_type,
+        used_index_name=finding.index_name,
+        used_index_def=indexdef,
+        index_cond=finding.index_cond,
+        recheck_cond=finding.recheck_cond,
+        filter_expr=finding.filter_expr,
     )
 
 

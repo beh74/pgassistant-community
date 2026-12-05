@@ -4,6 +4,7 @@
 - Database connexion : Encode passwords with reserved characters such as @, /, ?, #, or % when the password is part of the URI
 - Add a Docker Compose deployment with HAProxy; see [pgAssistant behind HAProxy](docker-compose/behind_a_proxy/README.md).
 - Table advisor : add table statistics from pg_stat_all_tables
+- Index Advisor: identify opportunities to add `INCLUDE` columns to an already-used B-tree index, estimate the added payload size, and show the SQL for review when an index-only scan may be possible.
 
 ## [4.0] - 2026-11-08
 

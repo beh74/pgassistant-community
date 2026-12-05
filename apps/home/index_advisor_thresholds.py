@@ -37,6 +37,12 @@ HIGH_WORKLOAD_MIN_CALLS = 1000
 HIGH_WORKLOAD_MIN_TOTAL_EXEC_TIME_MS = 5000
 HIGH_WORKLOAD_MIN_MEAN_EXEC_TIME_MS = 5
 
+# Covering-index suggestions: limit estimated payload growth conservatively.
+# This is a lower-bound payload estimate, not the final on-disk index size.
+COVERING_INDEX_MAX_PAYLOAD_BYTES_PER_ROW = 256
+COVERING_INDEX_MAX_ESTIMATED_PAYLOAD_BYTES = 64 * 1024 * 1024
+COVERING_INDEX_MIN_ALL_VISIBLE_FRACTION = 0.50
+
 # Statistics: minimum MCV probability mass for estimating range selectivity.
 RANGE_SELECTIVITY_MIN_MCV_COVERAGE = 0.80
 

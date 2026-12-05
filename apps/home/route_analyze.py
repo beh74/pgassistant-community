@@ -100,7 +100,7 @@ def analyze_query(querid):
 
                     try:
                         advisor_result = analyze_advisor.analyze_plan_for_safe_indexes(
-                            queryplan, session, querid
+                            queryplan, session, querid, query_text=sql_query
                         )
 
                         # ------------------------------------------------------------
