@@ -28,7 +28,16 @@
 
     <div class="card connect-section-card">
       <div class="card-body">
-        <h2 class="h5 mb-3">Database connection</h2>
+        <div class="d-flex align-items-center justify-content-between gap-3 mb-3">
+          <h2 class="h5 mb-0">Database connection</h2>
+          {% if session.get('db_connected') %}
+          <form method="POST" action="/disconnect" class="m-0">
+            <button type="submit" class="btn btn-outline-secondary btn-sm">
+              <i class="bi bi-box-arrow-right me-1" aria-hidden="true"></i>Disconnect
+            </button>
+          </form>
+          {% endif %}
+        </div>
 
         <p class="small text-muted mb-3">Enable <code>pg_stat_statements</code> for query analysis. <a href="https://beh74.github.io/pgassistant-blog/doc/pg_stat_statments/" target="_blank" rel="noopener">Setup guide</a></p>
 
@@ -37,9 +46,6 @@
             <div class="nav nav-tabs tune-nav-tabs" id="connection-tabs" role="tablist">
               <button class="nav-link active" id="connection-general-tab" data-bs-toggle="tab" data-bs-target="#connection-general" type="button" role="tab" aria-controls="connection-general" aria-selected="true">
                 General
-              </button>
-              <button class="nav-link" id="connection-options-tab" data-bs-toggle="tab" data-bs-target="#connection-options" type="button" role="tab" aria-controls="connection-options" aria-selected="false">
-                Options
               </button>
               {% if collector_history_enabled %}
               <button class="nav-link" id="connection-collector-tab" data-bs-toggle="tab" data-bs-target="#connection-collector" type="button" role="tab" aria-controls="connection-collector" aria-selected="false">
@@ -64,8 +70,22 @@
                 placeholder="postgresql://user:password@host:5432/dbname"
                 autocomplete="off"
               >
+              <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="toggle-uri-password-encoder" aria-expanded="false" aria-controls="uri-password-encoder">
+                Encode password
+              </button>
+              <div id="uri-password-encoder" class="mt-2 d-none">
+                <label for="uri-password-plain" class="form-label">Password to encode</label>
+                <div class="input-group">
+                  <input class="form-control no-validate" id="uri-password-plain" type="password" autocomplete="new-password">
+                  <button type="button" class="btn btn-outline-secondary" id="encode-uri-password">Encode and insert</button>
+                </div>
+                <div class="form-text" id="uri-password-encoder-status" role="status" aria-live="polite"></div>
+              </div>
               <div class="form-text">
                 If provided, the URI will populate the fields below automatically before the connection attempt.
+              </div>
+              <div class="form-text mt-2">
+                <strong>Tip:</strong> Encode reserved characters such as <code>@</code>, <code>/</code>, <code>?</code>, <code>#</code>, or <code>%</code> when the password is part of the URI. Use <em>Encode password</em> above; passwords entered in the separate Password field do not need URI encoding.
               </div>
             </div>
           </div>
@@ -144,9 +164,6 @@
             </div>
           </div>
 
-            </div>
-            <div class="tab-pane fade" id="connection-options" role="tabpanel" aria-labelledby="connection-options-tab" tabindex="0">
-
           <div class="mb-3">
             <div class="connect-section-title">Connection options</div>
             <div class="connect-subtle-box">
@@ -166,6 +183,7 @@
               <p class="small text-muted mb-0 mt-2">Switch databases from the navigation menu. Query and schema analysis follow the selected database.</p>
             </div>
           </div>
+
             </div>
             {% if collector_history_enabled %}
             <div
@@ -295,6 +313,50 @@ function myButtonCircle(event) {
 
 document.addEventListener("DOMContentLoaded", function () {
   const form = document.getElementById("form_connect");
+  const connectBtn = document.getElementById("connect");
+  const connectBtnDefaultHtml = connectBtn?.innerHTML;
+  const uriInput = document.getElementById("db_uri");
+  const passwordEncoder = document.getElementById("uri-password-encoder");
+  const passwordEncoderToggle = document.getElementById("toggle-uri-password-encoder");
+  const plainPasswordInput = document.getElementById("uri-password-plain");
+  const encodePasswordButton = document.getElementById("encode-uri-password");
+  const passwordEncoderStatus = document.getElementById("uri-password-encoder-status");
+
+  window.addEventListener("pageshow", function () {
+    if (!connectBtn) return;
+    connectBtn.disabled = false;
+    connectBtn.innerHTML = connectBtnDefaultHtml;
+  });
+
+  passwordEncoderToggle?.addEventListener("click", function () {
+    const isOpening = passwordEncoder.classList.contains("d-none");
+    passwordEncoder.classList.toggle("d-none", !isOpening);
+    passwordEncoderToggle.setAttribute("aria-expanded", String(isOpening));
+    passwordEncoderStatus.textContent = "";
+    if (isOpening) plainPasswordInput.focus();
+  });
+
+  encodePasswordButton?.addEventListener("click", function () {
+    const password = plainPasswordInput.value;
+    if (!password) {
+      passwordEncoderStatus.textContent = "Enter a password to encode.";
+      plainPasswordInput.focus();
+      return;
+    }
+
+    try {
+      const uri = new URL(uriInput.value.trim());
+      if (uri.protocol !== "postgres:" && uri.protocol !== "postgresql:") {
+        throw new Error("Use a PostgreSQL connection URI first.");
+      }
+      uri.password = password;
+      uriInput.value = uri.toString();
+      plainPasswordInput.value = "";
+      passwordEncoderStatus.textContent = "Encoded password inserted into the connection URI.";
+    } catch (error) {
+      passwordEncoderStatus.textContent = error.message || "Enter a valid PostgreSQL connection URI.";
+    }
+  });
 
   form.addEventListener("submit", function (event) {
     event.preventDefault();

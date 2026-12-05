@@ -1,3 +1,10 @@
+## [4.1] - 2026-12-05
+
+- Implement Feature request: logout button & move multi-db option #23
+- Database connexion : Encode passwords with reserved characters such as @, /, ?, #, or % when the password is part of the URI
+- Add a Docker Compose deployment with HAProxy; see [pgAssistant behind HAProxy](docker-compose/behind_a_proxy/README.md).
+- Table advisor : add table statistics from pg_stat_all_tables
+
 ## [4.0] - 2026-11-08
 
 - Refresh the visual identity with new logos, favicons, and consistent styling across the application.

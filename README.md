@@ -254,6 +254,8 @@ Then open [http://localhost:8080](http://localhost:8080).
 
 For persistent settings, LLM configuration, Docker Compose, and database connectivity examples, see the [Docker installation guide](https://beh74.github.io/pgassistant-blog/doc/startup_docker/).
 
+For an HTTPS deployment with static caching and per-IP rate limiting, see the [HAProxy Docker Compose example](docker-compose/behind_a_proxy/README.md).
+
 ### Python
 
 For a local source installation, see the [Python installation guide](https://beh74.github.io/pgassistant-blog/doc/startup_python/).

@@ -24,6 +24,7 @@ from .routes_helpers import (
     handle_database_analyze_llm_post,
     handle_dashboard_get,
     handle_database_get,
+    handle_database_disconnect,
     handle_database_post,
     handle_enable_pg_statistics,
     handle_lint_post,
@@ -81,6 +82,11 @@ def _inject_multi_db_context():
 @blueprint.route('/index')
 def index():
     return redirect("/database.html")
+
+
+@blueprint.route('/disconnect', methods=['POST'])
+def disconnect_database():
+    return handle_database_disconnect()
 
 @blueprint.route('/generic/<genericid>', methods=['GET', 'POST'])
 def generic(genericid):

@@ -23,6 +23,7 @@ from . import query_column_usage
 from . import schema_helper
 from . import fillfactor_advisor
 from . import column_statistics
+from . import table_statistics
 from . import collector_history
 from . import query_history
 from . import llm
@@ -843,6 +844,30 @@ def api_table_column_statistics(schema_name, table_name):
         return jsonify(result), 200
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+@blueprint.route("/api/v1/table_statistics", methods=["GET"])
+def api_table_statistics():
+    """Return the pg_stat_all_tables row for one table."""
+    schema_name = request.args.get("schema")
+    table_name = request.args.get("table")
+    if not schema_name or not table_name:
+        return jsonify({"error": "Schema and table names are required."}), 400
+
+    conn = None
+    try:
+        conn, status = database.connectdb(session)
+        if conn is None or status != "OK":
+            return jsonify({"error": "Unable to connect to database."}), 500
+        statistics = table_statistics.load_table_statistics(conn, schema_name, table_name)
+        if not statistics:
+            return jsonify({"error": "No pg_stat_all_tables row found for this table."}), 404
+        return jsonify({"statistics": statistics})
+    except Exception:
+        return jsonify({"error": "Unable to load table statistics."}), 500
     finally:
         if conn is not None:
             conn.close()

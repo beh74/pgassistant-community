@@ -1,0 +1,20 @@
+services:
+  haproxy:
+    image: haproxy:3.2.26-alpine3.24
+    restart: unless-stopped
+    depends_on:
+      - pgassistant
+    ports:
+      - "80:8080"
+      - "443:8443"
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./tls/pgassistant.pem:/etc/haproxy/pgassistant.pem:ro
+
+  pgassistant:
+    image: ${PGASSISTANT_IMAGE:-bertrand73/pgassistant:latest}
+    restart: unless-stopped
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      PGA_API_TOKEN: ${PGA_API_TOKEN:-}
+      GUNICORN_CMD_ARGS: "--forwarded-allow-ips=*"

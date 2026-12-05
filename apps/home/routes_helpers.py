@@ -117,6 +117,24 @@ _CONNECTION_KEYS = (
     "db_password",
 )
 
+_CONNECTION_SESSION_KEYS = (
+    *_CONNECTION_KEYS,
+    "multi_db",
+    "db_connected",
+    "target_id",
+    "version",
+    "active_db",
+    "cluster_databases",
+)
+
+
+def handle_database_disconnect():
+    """Forget the current database connection and return to the connection form."""
+    for key in _CONNECTION_SESSION_KEYS:
+        session.pop(key, None)
+    session.modified = True
+    return redirect("/database.html")
+
 
 def _db_config_from_form(form, session_obj):
     """Build a fresh connection config from the form, without stale multi-db session state."""
