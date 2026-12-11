@@ -211,6 +211,14 @@
     resize: vertical;
   }
 
+  .llm-field .llm-json-textarea {
+    min-height: 18rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    font-size: .84rem;
+    line-height: 1.5;
+    resize: vertical;
+  }
+
   .llm-template-actions {
     display: flex;
     justify-content: flex-end;
@@ -368,6 +376,12 @@
               </button>
             </li>
             <li class="nav-item" role="presentation">
+              <button class="nav-link" id="parameters-tab" data-bs-toggle="tab" data-bs-target="#parameters-pane" type="button" role="tab" aria-controls="parameters-pane" aria-selected="false">
+                <i class="bi bi-braces-asterisk"></i>
+                Parameters
+              </button>
+            </li>
+            <li class="nav-item" role="presentation">
               <button class="nav-link" id="rfc-prompt-tab" data-bs-toggle="tab" data-bs-target="#rfc-prompt-pane" type="button" role="tab" aria-controls="rfc-prompt-pane" aria-selected="false">
                 <i class="bi bi-file-text"></i>
                 RFC prompt
@@ -501,6 +515,42 @@
               </section>
             </div>
 
+            <div class="tab-pane fade llm-tab-pane" id="parameters-pane" role="tabpanel" aria-labelledby="parameters-tab" tabindex="0">
+              <section class="llm-section">
+                <div class="llm-section-header">
+                  <div class="llm-section-icon"><i class="bi bi-braces-asterisk"></i></div>
+                  <div>
+                    <div class="llm-section-title">Request parameters</div>
+                    <div class="llm-section-subtitle">JSON parameters are saved in config.json and merged with the request defaults. Leave a field as <code>{}</code> to use pgAssistant's current behavior.</div>
+                  </div>
+                </div>
+
+                <div class="llm-field mb-4">
+                  <label class="form-label" for="llm_ollama_parameters">Ollama native API parameters</label>
+                  <textarea class="form-control llm-json-textarea" id="llm_ollama_parameters" name="llm_ollama_parameters" rows="12" spellcheck="false">{{ llm_ollama_parameters }}</textarea>
+                  <div class="form-text">This JSON is merged into the <code>/api/chat</code> request. Object values such as <code>options</code> are merged with existing defaults. Use this editor for settings such as <code>num_ctx</code>, <code>num_predict</code>, and model-specific thinking controls. For Ollama, <code>think: null</code> uses the model default; supported values can be booleans or model-specific levels.</div>
+                  <div class="llm-template-actions">
+                    <button class="btn btn-outline-secondary btn-sm" type="button" id="loadOllamaParameters">
+                      <i class="bi bi-arrow-down-square"></i>
+                      Load current pgAssistant values
+                    </button>
+                  </div>
+                </div>
+
+                <div class="llm-field">
+                  <label class="form-label" for="llm_openai_parameters">OpenAI-compatible API parameters</label>
+                  <textarea class="form-control llm-json-textarea" id="llm_openai_parameters" name="llm_openai_parameters" rows="8" spellcheck="false">{{ llm_openai_parameters }}</textarea>
+                  <div class="form-text">Additional JSON fields merged into the chat completions request body. The current pgAssistant defaults for this API are empty, so the button loads <code>{}</code>. Provider-specific options can be added here.</div>
+                  <div class="llm-template-actions">
+                    <button class="btn btn-outline-secondary btn-sm" type="button" id="loadOpenaiParameters">
+                      <i class="bi bi-arrow-down-square"></i>
+                      Load current pgAssistant values
+                    </button>
+                  </div>
+                </div>
+              </section>
+            </div>
+
             <div class="tab-pane fade llm-tab-pane" id="rfc-prompt-pane" role="tabpanel" aria-labelledby="rfc-prompt-tab" tabindex="0">
               <section class="llm-section">
                 <div class="llm-section-header">
@@ -613,6 +663,23 @@ document.addEventListener("DOMContentLoaded", function () {
   const resetNamingPromptTemplate = document.getElementById("resetNamingPromptTemplate");
   const defaultRfcPromptTemplate = {{ default_table_rfc_prompt_template|tojson }};
   const defaultNamingPromptTemplate = {{ default_table_naming_prompt_template|tojson }};
+  const defaultOllamaParameters = {{ default_ollama_parameters|tojson }};
+  const ollamaParametersField = document.getElementById("llm_ollama_parameters");
+  const openaiParametersField = document.getElementById("llm_openai_parameters");
+  const loadOllamaParameters = document.getElementById("loadOllamaParameters");
+  const loadOpenaiParameters = document.getElementById("loadOpenaiParameters");
+
+  if (loadOllamaParameters && ollamaParametersField) {
+    loadOllamaParameters.addEventListener("click", () => {
+      ollamaParametersField.value = defaultOllamaParameters;
+    });
+  }
+
+  if (loadOpenaiParameters && openaiParametersField) {
+    loadOpenaiParameters.addEventListener("click", () => {
+      openaiParametersField.value = "{}";
+    });
+  }
 
   if (resetRfcPromptTemplate && rfcPromptTemplate) {
     resetRfcPromptTemplate.addEventListener("click", () => {

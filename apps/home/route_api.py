@@ -7,7 +7,7 @@ import json
 import time
 
 import requests
-from flask import Response, jsonify, request, session
+from flask import Response, jsonify, request, session, stream_with_context
 
 from apps.home import blueprint
 from . import api_helper
@@ -34,6 +34,70 @@ from . import pgtune_hugepages
 
 _EXECUTIVE_HISTORY_PLAN_CACHE = {}
 _EXECUTIVE_HISTORY_PLAN_CACHE_SECONDS = 300
+
+
+@blueprint.route("/api/v1/llm/stream", methods=["POST"])
+def api_llm_stream():
+    """Stream one LLM conversation turn as server-sent events."""
+    has_database = bool(session.get("db_name") or session.get("db_uri"))
+    has_collector_target = bool(
+        collector_history.is_configured() and str(session.get("target_id") or "").strip()
+    )
+    if not has_database and not has_collector_target:
+        return jsonify({"success": False, "error": "Connect a database or select a Collector target."}), 401
+
+    payload = request.get_json(silent=True) or {}
+    messages = payload.get("messages")
+    if not isinstance(messages, list) or not messages:
+        return jsonify({"success": False, "error": "A non-empty messages array is required."}), 400
+    if len(messages) > 80:
+        return jsonify({"success": False, "error": "The conversation is too long."}), 400
+
+    normalized_messages = []
+    total_chars = 0
+    for message in messages:
+        if not isinstance(message, dict) or message.get("role") not in ("user", "assistant"):
+            return jsonify({"success": False, "error": "Messages must have a user or assistant role."}), 400
+        content = message.get("content")
+        if not isinstance(content, str):
+            return jsonify({"success": False, "error": "Message content must be text."}), 400
+        if not content.strip():
+            return jsonify({"success": False, "error": "Message content cannot be empty."}), 400
+        total_chars += len(content)
+        if total_chars > 1_000_000:
+            return jsonify({"success": False, "error": "The conversation exceeds the size limit."}), 413
+        normalized_messages.append({"role": message["role"], "content": content})
+    if normalized_messages[0]["role"] != "user":
+        return jsonify({"success": False, "error": "The first conversation message must be from the user."}), 400
+    if normalized_messages[-1]["role"] != "user":
+        return jsonify({"success": False, "error": "The last conversation message must be from the user."}), 400
+
+    def event_stream():
+        response_stream = llm.iter_chatgpt_response(normalized_messages)
+        try:
+            yield "event: start\ndata: {}\n\n"
+            for chunk_kind, text_chunk in response_stream:
+                event_data = json.dumps({"text": text_chunk}, ensure_ascii=False)
+                event_name = "thinking" if chunk_kind == "thinking" else "delta"
+                yield f"event: {event_name}\ndata: {event_data}\n\n"
+            yield "event: done\ndata: {}\n\n"
+        except GeneratorExit:
+            raise
+        except Exception as exc:
+            event_data = json.dumps({"error": str(exc)}, ensure_ascii=False)
+            yield f"event: error\ndata: {event_data}\n\n"
+        finally:
+            close_stream = getattr(response_stream, "close", None)
+            if callable(close_stream):
+                close_stream()
+
+    response = Response(
+        stream_with_context(event_stream()),
+        mimetype="text/event-stream",
+    )
+    response.headers["Cache-Control"] = "no-cache, no-transform"
+    response.headers["X-Accel-Buffering"] = "no"
+    return response
 
 
 def _history_current_plan(db_config, *, refresh=False):
@@ -461,7 +525,7 @@ def api_executive_plan_workload_correlation():
 
 @blueprint.route("/api/v1/executive_plan/workload-measurement-analysis", methods=["POST"])
 def api_workload_measurement_analysis():
-    """Ask the configured LLM to synthesize one Collector measurement."""
+    """Build the prompt used by the streaming chat for one Collector measurement."""
     if not collector_history.is_configured():
         return jsonify({"success": False, "error": "Collector history is not configured."}), 404
     target_id = str(session.get("target_id") or "").strip()
@@ -492,6 +556,8 @@ def api_workload_measurement_analysis():
                 "prompt": prompt,
                 "run_id": str(selected_point.get("run_id") or ""),
             })
+        # Keep the existing JSON analysis response for API clients. The UI now
+        # requests prompt_only and opens the generic streaming chat instead.
         markdown_text = llm.query_chatgpt(prompt, render_html=False)
         return jsonify({
             "success": True,

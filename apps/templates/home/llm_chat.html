@@ -1,0 +1,320 @@
+{% extends "layouts/base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block stylesheets %}
+<link type="text/css" href="{{ config.ASSETS_ROOT }}/css/pygment.css" rel="stylesheet">
+<style>
+  .llm-chat-page { padding: clamp(.75rem, 1.8vw, 1.5rem); min-height: calc(100vh - 1px); background: var(--ga-bg, #f4f7fb); font-size: .875rem; line-height: 1.6; }
+  .llm-chat-shell { width: 100%; max-width: none; margin: 0; }
+  .llm-chat-card { overflow: hidden; background: #fff; border: 1px solid var(--ga-border, #dbe4ef); border-radius: 1.1rem; box-shadow: var(--ga-shadow-md, 0 18px 48px rgba(15,23,42,.09)); }
+  .llm-chat-heading { padding: 1.25rem 1.4rem; border-bottom: 1px solid var(--ga-border, #dbe4ef); }
+  .llm-chat-heading h1 { margin: 0; color: var(--ga-text, #0f172a); font-size: 1.1rem; font-weight: 750; line-height: 1.4; }
+  .llm-chat-heading p { margin: .35rem 0 0; color: var(--ga-muted, #64748b); font-size: .82rem; }
+  .llm-chat-tabs { display: flex; gap: .35rem; padding: .6rem 1rem 0; border-bottom: 1px solid var(--ga-border, #dbe4ef); }
+  .llm-chat-tab { border: 0; border-bottom: 3px solid transparent; background: transparent; padding: .65rem .9rem; color: var(--ga-muted, #64748b); font-size: .82rem; font-weight: 650; }
+  .llm-chat-tab.active { border-bottom-color: var(--ga-primary, #2563eb); color: var(--ga-primary-dark, #1d4ed8); }
+  .llm-chat-panel { display: none; }
+  .llm-chat-panel.active { display: block; }
+  .llm-chat-thread { display: grid; align-content: start; gap: 1.1rem; min-height: 24rem; max-height: 68vh; overflow-y: auto; padding: 1.25rem clamp(1rem, 2.2vw, 2rem); background: linear-gradient(180deg,#f8fafc,#f3f7fc); font-size: .875rem; line-height: 1.6; }
+  .llm-chat-message { display: flex; gap: .7rem; max-width: 100%; }
+  .llm-chat-message.user { width: 100%; max-width: 100%; justify-self: stretch; justify-content: flex-start; flex-direction: row-reverse; }
+  .llm-chat-message.assistant { width: 100%; align-items: flex-start; }
+  .llm-chat-avatar { flex: 0 0 2rem; width: 2rem; height: 2rem; display: grid; place-items: center; border-radius: 50%; background: #dbeafe; color: #1d4ed8; font-size: .8rem; font-weight: 900; }
+  .llm-chat-message.user .llm-chat-avatar { background: #e2e8f0; color: #334155; }
+  .llm-chat-assistant-body { width: 100%; min-width: 0; }
+  .llm-chat-thinking { margin: 0 0 .85rem; padding: .6rem .85rem; border: 1px solid #ddd6fe; border-left: 3px solid #8b5cf6; border-radius: .7rem; background: #f5f3ff; color: #475569; }
+  .llm-chat-thinking summary { color: #6d28d9; font-size: .86rem; font-weight: 800; cursor: pointer; }
+  .llm-chat-thinking-content { padding-top: .55rem; font-size: .8rem; line-height: 1.55; overflow-wrap: anywhere; }
+  .llm-chat-thinking-content :is(p, ul, ol, li) { font-size: .8rem; line-height: 1.55; }
+  .llm-chat-thinking-content :is(h1, h2, h3, h4) { margin: .65rem 0 .3rem; font-size: .9rem; line-height: 1.4; }
+  .llm-chat-thinking-content p:last-child, .llm-chat-thinking-content ul:last-child, .llm-chat-thinking-content ol:last-child, .llm-chat-thinking-content pre:last-child { margin-bottom: 0; }
+  .llm-chat-thinking-content pre { overflow-x: auto; padding: .6rem .75rem; border-radius: .5rem; background: #1e1b4b; color: #ede9fe; font-size: .82rem; }
+  .llm-chat-bubble { min-width: 0; padding: .75rem 1rem; border: 1px solid #dbe4ef; border-radius: .2rem 1rem 1rem 1rem; background: #fff; color: #334155; box-shadow: 0 2px 6px rgba(15,23,42,.04); overflow-wrap: anywhere; font-size: .875rem; line-height: 1.6; }
+  .llm-chat-message.assistant .llm-chat-bubble { width: 100%; max-width: none; padding: .15rem 0 .4rem; border: 0; border-radius: 0; background: transparent; box-shadow: none; line-height: 1.6; }
+  .llm-chat-message.user .llm-chat-bubble { flex: 0 1 auto; width: fit-content; max-width: min(82%, 68rem); min-width: 0; border-color: #bfdbfe; border-radius: 1rem .2rem 1rem 1rem; background: #eff6ff; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+  .llm-chat-bubble h1, .llm-chat-bubble h2, .llm-chat-bubble h3, .llm-chat-bubble h4 { margin: .85rem 0 .4rem; color: #0b668f; font-weight: 650; line-height: 1.4; }
+  .llm-chat-bubble h1 { font-size: 1.15rem; }
+  .llm-chat-bubble h2 { font-size: 1.05rem; }
+  .llm-chat-bubble h3 { font-size: .95rem; }
+  .llm-chat-bubble h4 { font-size: .9rem; }
+  .llm-chat-bubble p { margin: 0 0 .65rem; font-size: .875rem; line-height: 1.6; }
+  .llm-chat-bubble ul, .llm-chat-bubble ol { margin: .3rem 0 .65rem; padding-left: 1.3rem; font-size: .875rem; line-height: 1.6; }
+  .llm-chat-bubble ul li, .llm-chat-bubble ol li { margin: .15rem 0; font-size: .875rem; line-height: 1.6; }
+  .llm-chat-bubble p:last-child, .llm-chat-bubble ul:last-child, .llm-chat-bubble ol:last-child, .llm-chat-bubble pre:last-child, .llm-chat-bubble blockquote:last-child { margin-bottom: 0; }
+  .llm-chat-bubble pre { overflow-x: auto; margin: .6rem 0 .9rem; padding: .8rem .9rem; border-radius: .65rem; background: #0f172a; color: #e2e8f0; font-size: .78rem; line-height: 1.5; }
+  .llm-chat-bubble pre code { color: inherit; }
+  .llm-chat-bubble code:not(pre code) { padding: .08rem .3rem; border-radius: .3rem; background: #eef2f7; color: #be185d; font-size: .9em; }
+  .llm-chat-bubble blockquote { margin: .7rem 0; padding: .25rem .8rem; border-left: 3px solid #93c5fd; color: #64748b; }
+  .llm-chat-bubble a { color: #075985; overflow-wrap: anywhere; }
+  .llm-chat-bubble hr { margin: .9rem 0; border-color: #cbd5e1; opacity: .8; }
+  .llm-chat-bubble table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+  .llm-chat-bubble th, .llm-chat-bubble td { padding: .4rem .55rem; border: 1px solid #dbe4ef; font-size: .8rem; }
+  .llm-chat-bubble th { background: #f1f5f9; }
+  .llm-chat-status { color: #64748b; font-size: .76rem; padding: 0 .25rem; }
+  .llm-chat-status.error { color: #b91c1c; }
+  .llm-chat-composer { padding: 1rem 1.25rem; border-top: 1px solid var(--ga-border, #dbe4ef); }
+  .llm-chat-composer textarea { min-height: 3.2rem; max-height: 12rem; resize: vertical; font-size: .82rem; line-height: 1.5; }
+  .llm-chat-composer .btn { font-size: .78rem; }
+  .llm-query-panel { padding: 1.25rem; }
+  .llm-query-entry { margin-bottom: 1rem; }
+  .llm-query-entry h2 { margin: 0 0 .4rem; color: #475569; font-size: .82rem; font-weight: 800; }
+  .llm-query-entry pre { max-height: 34rem; overflow: auto; margin: 0; padding: 1rem; border: 1px solid #dbe4ef; border-radius: .75rem; background: #f8fafc; color: #334155; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .78rem; line-height: 1.5; }
+  @media (max-width: 767.98px) { .llm-chat-thread { min-height: 18rem; max-height: 64vh; padding: .85rem; } .llm-chat-message.user .llm-chat-bubble { max-width: calc(100% - 2.7rem); } .llm-chat-message.assistant .llm-chat-bubble { width: 100%; } }
+</style>
+{% endblock stylesheets %}
+
+{% block content %}
+<main class="llm-chat-page">
+  <div class="llm-chat-shell">
+    <div class="llm-chat-card">
+      <header class="llm-chat-heading">
+        <h1>{{ title }}</h1>
+        <p>Ask follow-up questions after the response finishes. The conversation remains available while this page is open.</p>
+      </header>
+
+      <nav class="llm-chat-tabs" role="tablist" aria-label="LLM conversation views">
+        <button class="llm-chat-tab active" id="llm-tab" type="button" role="tab" aria-selected="true" aria-controls="llm-panel">LLM</button>
+        <button class="llm-chat-tab" id="query-tab" type="button" role="tab" aria-selected="false" aria-controls="query-panel">Query</button>
+      </nav>
+
+      <section class="llm-chat-panel active" id="llm-panel" role="tabpanel" aria-labelledby="llm-tab">
+        <div class="llm-chat-thread" id="chatThread" aria-live="polite" aria-relevant="additions text"></div>
+        <form class="llm-chat-composer" id="chatForm">
+          <label class="visually-hidden" for="chatInput">Ask the LLM a follow-up question</label>
+          <div class="d-flex align-items-end gap-2">
+            <textarea class="form-control" id="chatInput" rows="2" placeholder="Ask a follow-up question…" disabled></textarea>
+            <button type="submit" class="btn btn-primary text-nowrap" id="sendButton" disabled><i class="bi bi-send me-1"></i>Send</button>
+            <button type="button" class="btn btn-outline-danger text-nowrap d-none" id="stopButton"><i class="bi bi-stop-circle me-1"></i>Stop</button>
+          </div>
+          <div class="llm-chat-status mt-2" id="chatStatus" role="status" aria-live="polite">Connecting to the configured LLM…</div>
+        </form>
+      </section>
+
+      <section class="llm-chat-panel" id="query-panel" role="tabpanel" aria-labelledby="query-tab" hidden>
+        <div class="llm-query-panel" id="queryLog"></div>
+      </section>
+    </div>
+  </div>
+</main>
+{% endblock content %}
+
+{% block javascripts %}
+<script src="{{ config.ASSETS_ROOT }}/js/markdown-it.umd.min.js"></script>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const initialPrompt = {{ llm_prompt|tojson }};
+  const endpoint = "/api/v1/llm/stream";
+  const markdown = window.markdownit({ html: false, linkify: false, breaks: false });
+  const thread = document.getElementById("chatThread");
+  const queryLog = document.getElementById("queryLog");
+  const form = document.getElementById("chatForm");
+  const input = document.getElementById("chatInput");
+  const sendButton = document.getElementById("sendButton");
+  const stopButton = document.getElementById("stopButton");
+  const status = document.getElementById("chatStatus");
+  const conversation = [{ role: "user", content: initialPrompt }];
+  let controller = null;
+  let busy = false;
+
+  function addQueryEntry(label, content) {
+    const entry = document.createElement("section");
+    entry.className = "llm-query-entry";
+    const heading = document.createElement("h2");
+    heading.textContent = label;
+    const pre = document.createElement("pre");
+    pre.textContent = content;
+    entry.append(heading, pre);
+    queryLog.appendChild(entry);
+  }
+
+  function addMessage(role, content) {
+    const row = document.createElement("article");
+    row.className = `llm-chat-message ${role}`;
+    const avatar = document.createElement("div");
+    avatar.className = "llm-chat-avatar";
+    avatar.setAttribute("aria-hidden", "true");
+    avatar.textContent = role === "user" ? "You" : "AI";
+    const bubble = document.createElement("div");
+    bubble.className = "llm-chat-bubble";
+    if (role === "user") {
+      bubble.textContent = content;
+      row.append(avatar, bubble);
+    } else {
+      const assistantBody = document.createElement("div");
+      assistantBody.className = "llm-chat-assistant-body";
+      const thinkingPanel = document.createElement("details");
+      thinkingPanel.className = "llm-chat-thinking";
+      thinkingPanel.hidden = true;
+      thinkingPanel.open = true;
+      const thinkingLabel = document.createElement("summary");
+      thinkingLabel.textContent = "Thinking";
+      const thinkingContent = document.createElement("div");
+      thinkingContent.className = "llm-chat-thinking-content";
+      thinkingPanel.append(thinkingLabel, thinkingContent);
+      assistantBody.append(thinkingPanel, bubble);
+      row.append(avatar, assistantBody);
+      thread.appendChild(row);
+      thread.scrollTop = thread.scrollHeight;
+      return { bubble, thinkingPanel, thinkingContent };
+    }
+    thread.appendChild(row);
+    thread.scrollTop = thread.scrollHeight;
+    return bubble;
+  }
+
+  function setStatus(message, isError) {
+    status.textContent = message;
+    status.classList.toggle("error", Boolean(isError));
+  }
+
+  function setBusy(value) {
+    busy = value;
+    input.disabled = value;
+    sendButton.disabled = value || !input.value.trim();
+    stopButton.classList.toggle("d-none", !value);
+  }
+
+  function dispatchEventFrame(frame, onEvent) {
+    let eventName = "message";
+    const dataLines = [];
+    frame.split(/\r?\n/).forEach(line => {
+      if (line.startsWith("event:")) eventName = line.slice(6).trim();
+      else if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
+    });
+    if (!dataLines.length) return;
+    onEvent(eventName, JSON.parse(dataLines.join("\n")));
+  }
+
+  async function readEventStream(response, onEvent) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+      let boundary;
+      while ((boundary = buffer.indexOf("\n\n")) !== -1) {
+        const frame = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        dispatchEventFrame(frame, onEvent);
+      }
+      if (done) break;
+    }
+    if (buffer.trim()) dispatchEventFrame(buffer, onEvent);
+  }
+
+  async function streamTurn() {
+    controller = new AbortController();
+    let answer = "";
+    let thinking = "";
+    let renderQueued = false;
+    const assistant = addMessage("assistant", "");
+    const { bubble, thinkingPanel, thinkingContent } = assistant;
+    const renderAssistant = () => {
+      const keepFollowing = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 100;
+      renderQueued = false;
+      if (thinking) {
+        thinkingPanel.hidden = false;
+        thinkingContent.innerHTML = markdown.render(thinking);
+      }
+      bubble.innerHTML = answer
+        ? markdown.render(answer)
+        : (thinking ? '<span class="text-muted">Thinking…</span>' : '<span class="text-muted">…</span>');
+      if (keepFollowing) thread.scrollTop = thread.scrollHeight;
+    };
+    const queueRender = () => {
+      if (renderQueued) return;
+      renderQueued = true;
+      requestAnimationFrame(renderAssistant);
+    };
+
+    setBusy(true);
+    setStatus("Waiting for the model…");
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
+        body: JSON.stringify({ messages: conversation }),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || `HTTP ${response.status}`);
+      }
+      await readEventStream(response, (eventName, payload) => {
+        if (eventName === "thinking") {
+          thinking += payload.text || "";
+          setStatus("Thinking…");
+          queueRender();
+        } else if (eventName === "delta") {
+          answer += payload.text || "";
+          setStatus("Writing response…");
+          queueRender();
+        } else if (eventName === "error") {
+          throw new Error(payload.error || "The LLM request failed.");
+        }
+      });
+      if (!answer.trim()) throw new Error("The LLM returned an empty response.");
+      renderAssistant();
+      conversation.push({ role: "assistant", content: answer });
+      setStatus("Response complete. You can ask another question.");
+    } catch (error) {
+      if (error.name === "AbortError") {
+        renderAssistant();
+        if (answer.trim()) conversation.push({ role: "assistant", content: answer });
+        setStatus(answer.trim() ? "Generation stopped. You can continue with a follow-up." : "Generation stopped.");
+      } else {
+        renderAssistant();
+        if (answer.trim()) conversation.push({ role: "assistant", content: answer });
+        setStatus(error.message || "The LLM request failed.", true);
+      }
+    } finally {
+      controller = null;
+      setBusy(false);
+      input.focus();
+    }
+  }
+
+  document.querySelectorAll(".llm-chat-tab").forEach(button => {
+    button.addEventListener("click", () => {
+      const selected = button.id === "llm-tab" ? "llm" : "query";
+      document.querySelectorAll(".llm-chat-tab").forEach(tab => {
+        const active = tab === button;
+        tab.classList.toggle("active", active);
+        tab.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      document.querySelectorAll(".llm-chat-panel").forEach(panel => {
+        const active = panel.id === `${selected}-panel`;
+        panel.classList.toggle("active", active);
+        panel.hidden = !active;
+      });
+    });
+  });
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const question = input.value.trim();
+    if (busy || !question) return;
+    conversation.push({ role: "user", content: question });
+    addMessage("user", question);
+    addQueryEntry("Follow-up question", question);
+    input.value = "";
+    setBusy(true);
+    streamTurn();
+  });
+  input.addEventListener("input", () => { sendButton.disabled = busy || !input.value.trim(); });
+  input.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      if (!sendButton.disabled) form.requestSubmit();
+    }
+  });
+  stopButton.addEventListener("click", () => { if (controller) controller.abort(); });
+
+  addQueryEntry("Initial query", initialPrompt);
+  streamTurn();
+});
+</script>
+{% endblock javascripts %}

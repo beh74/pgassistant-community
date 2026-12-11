@@ -58,6 +58,8 @@ def update_llm_config(
     llm_sql_guidelines=None,
     llm_table_rfc_prompt_template=None,
     llm_table_naming_prompt_template=None,
+    llm_ollama_parameters=None,
+    llm_openai_parameters=None,
 ):
     """
     Updates the LLM configuration in config.json with the given values.
@@ -118,6 +120,10 @@ def update_llm_config(
         config["LLM_TABLE_RFC_PROMPT_TEMPLATE"] = llm_table_rfc_prompt_template
     if llm_table_naming_prompt_template is not None:
         config["LLM_TABLE_NAMING_PROMPT_TEMPLATE"] = llm_table_naming_prompt_template
+    if llm_ollama_parameters is not None:
+        config["LLM_OLLAMA_PARAMETERS"] = llm_ollama_parameters
+    if llm_openai_parameters is not None:
+        config["LLM_OPENAI_PARAMETERS"] = llm_openai_parameters
 
     # Write back to file
     with open(config_path, "w", encoding="utf-8") as f:

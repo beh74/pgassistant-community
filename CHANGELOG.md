@@ -1,3 +1,8 @@
+## [4.2] - 2026-12-11
+
+- This release focuses on LLM usage, introducing a chat-style interface and configurable LLM-specific settings.
+- I will document Qwen 4 usage : what specific parameter you should use with the new Qwen 4 model.
+
 ## [4.1] - 2026-12-05
 
 - Implement Feature request: logout button & move multi-db option #23

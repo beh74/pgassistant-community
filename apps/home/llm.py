@@ -15,7 +15,186 @@ from .config import get_config_bool, get_config_value
 from .database import get_pg_tune_parameter
 from .database import fetch_table_stats
 from .database import fetch_foreign_key_index_coverage
-from .llm_helper import detect_model_family, estimate_tokens, choose_ctx_for_unlimited_output
+from .llm_helper import detect_model_family, estimate_tokens, choose_ctx_for_unlimited_output, MODEL_CTX_LIMITS
+
+
+def get_default_ollama_parameters(model_llm: str | None) -> dict:
+    """Return the request parameters currently selected by pgAssistant for Ollama."""
+    family = detect_model_family(model_llm)
+    parameters = {
+        "temperature": 0.2,
+        "options": {
+            "num_predict": -1,
+            "num_ctx": MODEL_CTX_LIMITS.get(family, MODEL_CTX_LIMITS["unknown"]),
+        },
+    }
+    if family.startswith("gpt-oss"):
+        parameters["think"] = "low"
+    if family in ("qwen3.6", "qwen3.5"):
+        parameters["think"] = False
+        parameters["thinking"] = False
+    elif family == "qwen3":
+        # Explicit null preserves Ollama's model-defined default and shows the
+        # configurable thinking field in the settings JSON.
+        parameters["think"] = None
+    return parameters
+
+
+def _merge_request_parameters(defaults: dict, overrides: dict) -> dict:
+    """Recursively overlay saved parameters while preserving unspecified defaults."""
+    merged = dict(defaults)
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _merge_request_parameters(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _load_request_parameters(config_key: str) -> dict:
+    value = get_config_value(config_key, {})
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = json.loads(value)
+            return parsed if isinstance(parsed, dict) else {}
+        except json.JSONDecodeError:
+            return {}
+    return {}
+
+
+def iter_chatgpt_response(messages):
+    """Yield (kind, text) chunks from the model's thinking and answer streams."""
+    api_key = get_config_value("OPENAI_API_KEY", None)
+    local_llm = get_config_value("LOCAL_LLM_URI", None)
+    model_llm = get_config_value("OPENAI_API_MODEL", None)
+    verify_ssl = get_config_bool("LLM_VERIFY_SSL", True)
+    if not model_llm:
+        raise ValueError("No LLM model is configured. Select a model in LLM Settings.")
+    if not api_key and not local_llm:
+        raise ValueError("No OpenAI API key or compatible LLM endpoint is configured.")
+    messages = [
+        {"role": "system", "content": "You are a Postgresql database expert"},
+        *messages,
+    ]
+
+    use_ollama = (
+        local_llm
+        and check_ollama_status(local_llm, verify_ssl=verify_ssl) == "ollama"
+    )
+
+    if use_ollama:
+        family = detect_model_family(model_llm)
+        payload_parameters = _merge_request_parameters(
+            get_default_ollama_parameters(model_llm),
+            _load_request_parameters("LLM_OLLAMA_PARAMETERS"),
+        )
+        payload = {
+            "model": model_llm,
+            "messages": messages,
+            "stream": True,
+            **payload_parameters,
+        }
+        root = extract_root_uri(local_llm)
+        url = urljoin(root if root.endswith("/") else root + "/", "api/chat")
+        response = requests.post(
+            url,
+            json=payload,
+            timeout=600,
+            verify=verify_ssl,
+            stream=True,
+        )
+        try:
+            if response.status_code != 200:
+                raise Exception(f"Ollama API error: {response.status_code} - {response.text[:2000]}")
+            emitted = False
+            done_reason = None
+            for line in response.iter_lines(chunk_size=1):
+                if not line:
+                    continue
+                if isinstance(line, bytes):
+                    line = line.decode("utf-8")
+                event = json.loads(line)
+                message = event.get("message") or {}
+                thinking = message.get("thinking") or ""
+                if thinking:
+                    yield ("thinking", thinking)
+                content = message.get("content") or ""
+                if content:
+                    emitted = True
+                    yield ("content", content)
+                if event.get("done"):
+                    done_reason = event.get("done_reason")
+            if not emitted:
+                raise Exception("Ollama returned an empty response.")
+            if done_reason == "length":
+                yield (
+                    "content",
+                    "\n\n> **Warning:** Ollama stopped because the model/context limit was reached. "
+                    "The response may be incomplete."
+                )
+        finally:
+            response.close()
+        return
+
+    client_options = {"api_key": api_key or "none", "timeout": 600.0}
+    if local_llm:
+        client_options["base_url"] = local_llm.rstrip("/") + "/"
+    if not verify_ssl:
+        client_options["http_client"] = DefaultHttpxClient(verify=False)
+    client = OpenAI(**client_options)
+    openai_parameters = _load_request_parameters("LLM_OPENAI_PARAMETERS")
+    request_options = {"extra_body": openai_parameters} if openai_parameters else {}
+    stream = client.chat.completions.create(
+        model=model_llm,
+        messages=messages,
+        stream=True,
+        **request_options,
+    )
+    try:
+        emitted = False
+        finish_reason = None
+        for event in stream:
+            choices = getattr(event, "choices", None) or []
+            for choice in choices:
+                delta = getattr(choice, "delta", None)
+                thinking = None
+                if delta is not None:
+                    thinking = getattr(delta, "reasoning_content", None)
+                    if thinking is None:
+                        thinking = getattr(delta, "reasoning", None)
+                    if thinking is None:
+                        thinking = getattr(delta, "thinking", None)
+                if isinstance(thinking, list):
+                    thinking = "".join(
+                        str(getattr(part, "text", None) or (part.get("text") if isinstance(part, dict) else "") or "")
+                        for part in thinking
+                    )
+                if isinstance(thinking, str) and thinking:
+                    yield ("thinking", thinking)
+                content = getattr(delta, "content", None) if delta is not None else None
+                if isinstance(content, list):
+                    content = "".join(
+                        str(getattr(part, "text", None) or (part.get("text") if isinstance(part, dict) else "") or "")
+                        for part in content
+                    )
+                if isinstance(content, str) and content:
+                    emitted = True
+                    yield ("content", content)
+                finish_reason = getattr(choice, "finish_reason", None) or finish_reason
+        if not emitted:
+            raise Exception("The OpenAI-compatible endpoint returned an empty response.")
+        if finish_reason == "length":
+            yield (
+                "content",
+                "\n\n> **Warning:** The LLM provider stopped at its model or context limit. "
+                "The response may be incomplete.",
+            )
+    finally:
+        close_stream = getattr(stream, "close", None)
+        if callable(close_stream):
+            close_stream()
 
 
 def extract_root_uri(uri):
@@ -127,18 +306,21 @@ def query_chatgpt(question, render_html=True):
         prompt = f"{system_msg}\n\n{question}"
         prompt_tokens = estimate_tokens(prompt)
 
-        ctx_limit, mode = choose_ctx_for_unlimited_output(model_llm, prompt_tokens)
-        num_ctx = ctx_limit
-
         family = detect_model_family(model_llm)
-
-        # ✅ Enable low thinking ONLY for GPT-OSS family (top-level Ollama param, NOT inside options)
-        think_level = "low" if family.startswith("gpt-oss") else None
+        defaults = get_default_ollama_parameters(model_llm)
+        payload_parameters = _merge_request_parameters(
+            defaults,
+            _load_request_parameters("LLM_OLLAMA_PARAMETERS"),
+        )
+        num_ctx = (payload_parameters.get("options") or {}).get("num_ctx")
+        ctx_limit, mode = choose_ctx_for_unlimited_output(model_llm, prompt_tokens)
 
         print(
             f"Using native Ollama API "
             f"(model={model_llm}, family={family}, est_prompt_tokens={prompt_tokens}, "
-            f"num_ctx={num_ctx}/{ctx_limit}, num_predict=unlimited), mode={mode}, think={think_level}"
+            f"num_ctx={num_ctx}/{ctx_limit}, num_predict="
+            f"{(payload_parameters.get('options') or {}).get('num_predict')}), mode={mode}, "
+            f"think={payload_parameters.get('think')}"
         )
 
         root = extract_root_uri(local_llm)
@@ -146,21 +328,12 @@ def query_chatgpt(question, render_html=True):
         payload = {
             "model": model_llm,
             "stream": False,
-            "temperature": 0.2,
             "messages": [
                 {"role": "system", "content": system_msg},
                 {"role": "user", "content": question},
             ],
-            "options": {
-                "num_predict": -1,
-                "num_ctx": num_ctx,
-            },
+            **payload_parameters,
         }
-        if think_level is not None:
-            payload["think"] = think_level
-        if family in ("qwen3.6", "qwen3.5"):
-            payload["think"] = False
-            payload["thinking"] = False            
 
         # 1) normal call
         data = _ollama_post(
@@ -188,12 +361,9 @@ def query_chatgpt(question, render_html=True):
             print(f"Empty Ollama output. diag={diag}. Retrying with smaller num_predict...")
 
             payload2 = payload.copy()
-            payload2["options"] = payload["options"].copy()
-            payload2["options"].pop("num_predict", None)
-
-            # keep think=low on retry if enabled
-            if think_level is not None:
-                payload2["think"] = think_level
+            if isinstance(payload2.get("options"), dict):
+                payload2["options"] = payload2["options"].copy()
+                payload2["options"].pop("num_predict", None)
 
             data2 = _ollama_post(
                 root,
@@ -236,12 +406,15 @@ def query_chatgpt(question, render_html=True):
         if not verify_ssl:
             client_options["http_client"] = DefaultHttpxClient(verify=False)
         client = OpenAI(**client_options)
+        openai_parameters = _load_request_parameters("LLM_OPENAI_PARAMETERS")
+        request_options = {"extra_body": openai_parameters} if openai_parameters else {}
         completion = client.chat.completions.create(
             model=model_llm,
             messages=[
                 {"role": "system", "content": system_msg},
                 {"role": "user", "content": question},
             ],
+            **request_options,
         )
         output, finish_reason = _extract_openai_output(completion)
         if finish_reason == "length":

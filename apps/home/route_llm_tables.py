@@ -4,14 +4,39 @@
 import traceback
 
 from apps.home import blueprint
-from flask import render_template, request, session
+from flask import redirect, render_template, request, session
 
 from . import config
+from . import collector_history
 from . import database
 from . import ddl
 from . import graph_table
 from . import llm
 from . import tetris
+
+
+@blueprint.route('/llm-chat', methods=['POST'])
+def llm_chat():
+    """Open the generic streaming chat for a prompt prepared by another feature."""
+    has_database = bool(session.get("db_name") or session.get("db_uri"))
+    has_collector_target = bool(
+        collector_history.is_configured() and str(session.get("target_id") or "").strip()
+    )
+    if not has_database and not has_collector_target:
+        return redirect("/database.html")
+    prompt = (request.form.get("llm_prompt") or "").strip()
+    if not prompt:
+        return render_template(
+            "home/page-500.html",
+            err="The LLM prompt is empty.",
+            traceback_text="No prompt was provided to the LLM chat.",
+        ), 400
+    title = (request.form.get("title") or "").strip()[:200] or "LLM analysis"
+    return render_template(
+        "home/llm_chat.html",
+        title=title,
+        llm_prompt=prompt,
+    )
 
 
 @blueprint.route('/table_llm/<schema>/<tablename>', methods=['GET','POST'])
@@ -24,13 +49,11 @@ def llm_table(schema: str, tablename:str):
         mermaid_graph=graph_table.generate_mermaid_table_dependencies_erdiagram(session, f"{schema}.{tablename}")
         return render_template('home/primary_key_llm.html', sql_text=ddl.sql_to_html(ddl_str), table_name=f"{schema}.{tablename}", llm_prompt=llm_prompt, mermaid_code=mermaid_graph, title=f"Analyze table definition for {schema}.{tablename}")
     else:
-        try:
-            chatgpt_response=llm.query_chatgpt(llm_prompt)
-        except Exception as e1:
-            tb = traceback.format_exc()
-            print(tb)
-            return render_template('home/page-500.html', err=e1, traceback_text=tb), 500
-        return render_template('home/chatgpt.html', chatgpt_response=chatgpt_response, chatgpt_query=llm.render_markdown(llm_prompt), title=f"Analyze table definition for {schema}.{tablename}") 
+        return render_template(
+            "home/llm_chat.html",
+            title=f"Analyze table definition for {schema}.{tablename}",
+            llm_prompt=llm_prompt,
+        )
 
 @blueprint.route('/table_llm_guidelines/<schema>/<tablename>', methods=['GET','POST'])
 def llm_table_guidelines(schema: str, tablename:str):
@@ -42,13 +65,11 @@ def llm_table_guidelines(schema: str, tablename:str):
         mermaid_graph=graph_table.generate_mermaid_table_dependencies_erdiagram(session, f"{schema}.{tablename}")
         return render_template('home/primary_key_llm.html', sql_text=ddl.sql_to_html(ddl_str), table_name=f"{schema}.{tablename}", mermaid_code=mermaid_graph, llm_prompt=llm_prompt, title=f"Analyze SQL conventions for {schema}.{tablename}")
     else:
-        try:
-            chatgpt_response=llm.query_chatgpt(llm_prompt)
-        except Exception as e1:
-            tb = traceback.format_exc()
-            print(tb)
-            return render_template('home/page-500.html', err=e1, traceback_text=tb), 500
-        return render_template('home/chatgpt.html', chatgpt_response=chatgpt_response, chatgpt_query=llm.render_markdown(llm_prompt), title=f"Analyze SQL conventions for {schema}.{tablename}")        
+        return render_template(
+            "home/llm_chat.html",
+            title=f"Analyze SQL conventions for {schema}.{tablename}",
+            llm_prompt=llm_prompt,
+        )
 
 @blueprint.route('/table_tetris/<schema>/<tablename>', methods=['GET'])
 def tetris_table(schema: str, tablename:str):

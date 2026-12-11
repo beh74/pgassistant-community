@@ -159,19 +159,11 @@ def analyze_query(querid):
                     mermaid_code, err = graph.build_mermaid_erd_from_explain_stats(statistics, session)
                 elif action == 'chatgpt':
                     posted_prompt = (request.form.get("chatgpt") or "").strip()
-                    
-
-                    try:
-                        chatgpt_response = llm.query_chatgpt(posted_prompt)
-                        return render_template(
-                            'home/chatgpt.html',
-                            chatgpt_response=chatgpt_response,
-                            chatgpt_query=llm.render_markdown(posted_prompt)
-                        )
-                    except Exception as e1:
-                        tb = traceback.format_exc()
-                        print(tb)
-                        return render_template('home/page-500.html', err=e1, traceback_text=tb), 500
+                    return render_template(
+                        "home/llm_chat.html",
+                        title=f"Analyze query {querid}",
+                        llm_prompt=posted_prompt,
+                    )
 
                 elif action == 'ddl':
                     # ✅ Use the same table list as the LLM (derived from ANALYZE if available)

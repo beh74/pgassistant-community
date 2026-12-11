@@ -446,15 +446,13 @@ def handle_database_analyze_llm_post(template: str, segment: str):
         llm_prompt = database_design.get_analysis_prompt(
             session, request.form.get("llm_prompt", ""),
         )
-        chatgpt_response = llm.query_chatgpt(llm_prompt)
     except Exception as e1:
         return render_template("home/page-500.html", err=e1, traceback_text=str(e1)), 500
 
     return render_template(
-        "home/chatgpt.html",
-        chatgpt_response=chatgpt_response,
-        chatgpt_query=llm.render_markdown(llm_prompt),
+        "home/llm_chat.html",
         title="Database schema analysis",
+        llm_prompt=llm_prompt,
     )
 
 def handle_cache_table_get(template: str, segment: str):

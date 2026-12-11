@@ -6,6 +6,7 @@ Domain-specific routes are registered by importing their modules below.
 
 import re
 import traceback
+import json
 
 from apps.home import blueprint
 from flask import render_template, request, redirect, session
@@ -188,6 +189,17 @@ def route_template(template: str):
                 llm_uri=config.get_config_value("LOCAL_LLM_URI"),
                 llm_api_key=config.get_config_value("OPENAI_API_KEY"),
                 llm_model=config.get_config_value("OPENAI_API_MODEL"),
+                llm_ollama_parameters=json.dumps(
+                    config.get_config_value("LLM_OLLAMA_PARAMETERS", {}), indent=2
+                ),
+                llm_openai_parameters=json.dumps(
+                    config.get_config_value("LLM_OPENAI_PARAMETERS", {}), indent=2
+                ),
+                default_ollama_parameters=json.dumps(
+                    llm.get_default_ollama_parameters(
+                        config.get_config_value("OPENAI_API_MODEL")
+                    ), indent=2
+                ),
                 llm_verify_ssl=config.get_config_bool("LLM_VERIFY_SSL", True),
                 llm_sql_guidelines=config.get_config_value("LLM_SQL_GUIDELINES"),
                 llm_table_rfc_prompt_template=llm.get_configured_table_prompt_template(
@@ -213,6 +225,8 @@ def route_template(template: str):
             llm_table_naming_prompt_template = request.form.get(
                 "llm_table_naming_prompt_template", ""
             )
+            llm_ollama_parameters_raw = request.form.get("llm_ollama_parameters", "{}")
+            llm_openai_parameters_raw = request.form.get("llm_openai_parameters", "{}")
 
             if not llm_table_rfc_prompt_template.strip():
                 llm_table_rfc_prompt_template = llm.get_default_table_rfc_prompt_template()
@@ -222,6 +236,17 @@ def route_template(template: str):
             try:
                 llm.validate_table_prompt_template(llm_table_rfc_prompt_template)
                 llm.validate_table_prompt_template(llm_table_naming_prompt_template)
+                llm_ollama_parameters = json.loads(llm_ollama_parameters_raw or "{}")
+                llm_openai_parameters = json.loads(llm_openai_parameters_raw or "{}")
+                if not isinstance(llm_ollama_parameters, dict):
+                    raise ValueError("Ollama parameters must be a JSON object.")
+                if not isinstance(llm_openai_parameters, dict):
+                    raise ValueError("OpenAI-compatible parameters must be a JSON object.")
+                protected_keys = {"model", "messages", "stream"}
+                if protected_keys.intersection(llm_ollama_parameters):
+                    raise ValueError("Ollama parameter JSON cannot override model, messages, or stream.")
+                if protected_keys.intersection(llm_openai_parameters):
+                    raise ValueError("OpenAI-compatible parameter JSON cannot override model, messages, or stream.")
             except ValueError as prompt_error:
                 return render_template(
                     f"home/{template}",
@@ -229,6 +254,11 @@ def route_template(template: str):
                     llm_uri=llm_uri,
                     llm_api_key=llm_api_key,
                     llm_model=llm_model,
+                    llm_ollama_parameters=llm_ollama_parameters_raw,
+                    llm_openai_parameters=llm_openai_parameters_raw,
+                    default_ollama_parameters=json.dumps(
+                        llm.get_default_ollama_parameters(llm_model), indent=2
+                    ),
                     llm_verify_ssl=llm_verify_ssl,
                     llm_sql_guidelines=llm_sql_guidelines,
                     llm_table_rfc_prompt_template=llm_table_rfc_prompt_template,
@@ -246,6 +276,8 @@ def route_template(template: str):
                 llm_sql_guidelines=llm_sql_guidelines,
                 llm_table_rfc_prompt_template=llm_table_rfc_prompt_template,
                 llm_table_naming_prompt_template=llm_table_naming_prompt_template,
+                llm_ollama_parameters=llm_ollama_parameters,
+                llm_openai_parameters=llm_openai_parameters,
             )
 
             return render_template(
@@ -254,6 +286,11 @@ def route_template(template: str):
                 llm_uri=llm_uri,
                 llm_api_key=llm_api_key,
                 llm_model=llm_model,
+                llm_ollama_parameters=json.dumps(llm_ollama_parameters, indent=2),
+                llm_openai_parameters=json.dumps(llm_openai_parameters, indent=2),
+                default_ollama_parameters=json.dumps(
+                    llm.get_default_ollama_parameters(llm_model), indent=2
+                ),
                 llm_verify_ssl=llm_verify_ssl,
                 llm_sql_guidelines=llm_sql_guidelines,
                 llm_table_rfc_prompt_template=llm_table_rfc_prompt_template,
