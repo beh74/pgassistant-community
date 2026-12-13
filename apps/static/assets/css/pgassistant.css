@@ -5183,6 +5183,54 @@ body .executive-plan-page :is(.executive-table-name, .history-kpi-value, .histor
 body :is(.topquery-sql, .query-full, .query-modal-code, .query-suggestion-block,
   .query-exec-result, .command-preview, .maintenance-exec-result, .ddl-code-block,
   .mermaid-shell) { background: var(--ga-surface-soft) !important; color: var(--ga-text) !important; border-radius: .375rem !important; }
+
+/* Table LLM pages: keep DDL surfaces and syntax highlighting theme-aware. */
+body .ddl-table-llm-page :is(.ddl-subtle-box, .ddl-kpi, .mermaid-shell) {
+  background: var(--ga-surface-soft) !important;
+  border-color: var(--ga-border) !important;
+  box-shadow: none !important;
+  color: var(--ga-text);
+}
+body .ddl-table-llm-page .ddl-nav-tabs .nav-link {
+  background: var(--ga-surface) !important;
+  border-color: var(--ga-border) !important;
+  box-shadow: none !important;
+  color: var(--ga-muted-strong) !important;
+}
+body .ddl-table-llm-page .ddl-nav-tabs .nav-link:hover {
+  background: var(--ga-primary-soft) !important;
+  color: var(--ga-primary-dark) !important;
+}
+body .ddl-table-llm-page .ddl-nav-tabs .nav-link.active {
+  background: var(--ga-primary-soft) !important;
+  color: var(--ga-primary-dark) !important;
+  border-color: var(--ga-border) !important;
+}
+body .ddl-table-llm-page :is(.ddl-kpi-label, .ddl-muted, .tab-card-text) {
+  color: var(--ga-muted-strong) !important;
+}
+body .ddl-table-llm-page :is(.ddl-kpi-value, .tab-card-title) {
+  color: var(--ga-text) !important;
+}
+body .ddl-table-llm-page .ddl-code-block {
+  background: var(--ga-surface-soft) !important;
+  border-color: var(--ga-border) !important;
+  color: var(--ga-text) !important;
+  box-shadow: none !important;
+}
+body .ddl-table-llm-page .ddl-code-block .sql-highlight :is(.k, .kc, .kd, .kn, .kp, .kr, .kt) {
+  color: var(--ga-primary) !important;
+  font-weight: 600;
+}
+body .ddl-table-llm-page .ddl-code-block .sql-highlight :is(.c, .c1, .cm, .cp) {
+  color: var(--ga-muted) !important;
+}
+body .ddl-table-llm-page #modalSubscribe .modal-content {
+  background: var(--ga-surface) !important;
+  border-color: var(--ga-border) !important;
+  color: var(--ga-text);
+  box-shadow: none !important;
+}
 @media (prefers-reduced-motion: reduce) {
   body :is(.ga-card, .topquery-card, .table-card, .health-card, .rank-query-card, .btn) { transition: none; }
 }

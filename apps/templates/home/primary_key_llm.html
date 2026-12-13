@@ -7,7 +7,7 @@
 {% endblock stylesheets %}
 
 {% block content %}
-<div class="container-fluid py-4">
+<div class="container-fluid py-4 ddl-table-llm-page">
 
   <div class="ddl-page-header">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
@@ -204,7 +204,7 @@
 </script>
 
 <script type="module">
-  import mermaid from '{{ config.ASSETS_ROOT }}/js/mermaid.esm.min.mjs';
+  import mermaid, { renderMermaid } from '{{ config.ASSETS_ROOT }}/js/pgassistant-mermaid.mjs';
 
   mermaid.initialize({ startOnLoad: false, securityLevel: 'loose' });
 
@@ -225,7 +225,7 @@
     pre.textContent = code;
     target.appendChild(pre);
 
-    await mermaid.run({ querySelector: '#mermaidGraph .mermaid' });
+    await renderMermaid('#mermaidGraph .mermaid');
     rendered = true;
   }
 

@@ -11,6 +11,7 @@ from flask import Response, jsonify, request, session, stream_with_context
 
 from apps.home import blueprint
 from . import api_helper
+from . import config
 from . import database
 from . import executive_plan
 from . import reporting
@@ -210,6 +211,10 @@ def llm_get_models():
     llm_uri = data.get("llm_uri", "").rstrip("/")
     api_key = data.get("llm_api_key", "").strip()
     verify_ssl = data.get("llm_verify_ssl", True) is not False
+
+    configured_uri = str(config.get_config_value("LOCAL_LLM_URI", "") or "").rstrip("/")
+    if not api_key and not data.get("clear_saved_api_key") and llm_uri == configured_uri:
+        api_key = str(config.get_config_value("OPENAI_API_KEY", "") or "").strip()
 
     if not llm_uri:
         return jsonify({"error": "Missing LLM URI"}), 400

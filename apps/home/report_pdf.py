@@ -339,3 +339,50 @@ def build_database_design_pdf(database_name: str, markdown_text: str) -> BytesIO
     )
     story.extend(database_design_section(markdown_text, styles))
     return finish_report(document, stream, story, title)
+
+
+def build_llm_chat_pdf(title: str, initial_prompt: str, messages: list[dict[str, str]]) -> BytesIO:
+    """Render the initial prompt and visible chat transcript as a PDF."""
+    if not str(initial_prompt or "").strip():
+        raise ValueError("The initial LLM prompt is empty.")
+
+    stream = BytesIO()
+    report_title = "LLM Chat"
+    document = create_report_document(stream, report_title)
+    styles = report_styles()
+    generated_at = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z")
+    story = [
+        Paragraph("pgAssistant Community", styles["cover_brand"]),
+        Paragraph(escape(str(title or "LLM conversation")), styles["cover_title"]),
+        Paragraph(f"Conversation export · Generated {escape(generated_at)}", styles["cover_text"]),
+        Spacer(1, 8 * mm),
+        Paragraph("Initial prompt", styles["phase"]),
+        *_markdown_flowables(initial_prompt, styles),
+        Spacer(1, 5 * mm),
+        Paragraph("Conversation", styles["phase"]),
+    ]
+
+    question_number = 0
+    response_number = 0
+    for message in messages:
+        role = message["role"]
+        if role == "user":
+            question_number += 1
+            heading = f"Question {question_number}"
+        else:
+            response_number += 1
+            heading = f"Assistant response {response_number}"
+        story.append(Paragraph(heading, styles["task"]))
+
+        thinking = str(message.get("thinking") or "").strip()
+        if role == "assistant" and thinking:
+            story.append(Paragraph("Thinking", styles["small"]))
+            story.extend(_markdown_flowables(thinking, styles))
+            story.append(Spacer(1, 2 * mm))
+
+        content = str(message.get("content") or "").strip()
+        if content:
+            story.extend(_markdown_flowables(content, styles))
+        story.append(Spacer(1, 4 * mm))
+
+    return finish_report(document, stream, story, report_title)

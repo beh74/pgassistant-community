@@ -709,6 +709,8 @@ You are an expert in **database design**, **SQL optimization**, and **data stand
    - **Use `ADD CONSTRAINT ... CHECK(...)` for validations**  
    - **Use `CREATE INDEX` to improve search performance**  
 5. **Provide justifications** for each recommended change based on relevant standards.  
+6. **Use the live PostgreSQL statistics appended after the DDL**, when available, to qualify recommendations about row volume, nullability, cardinality, value skew, correlation, and index usefulness. Treat these values as estimates; do not infer business meaning or data validity from observed values alone. Activity counters are cumulative and do not establish a workload rate without a measurement interval.
+7. **Validate every proposed data type or size change against the observed column statistics.** Check the column's most common values and other available distribution details against the target type. If observed values do not fit (for example, `country_code` contains `France` or `Germany` but the proposal is `char(2)`), flag that the current data is incompatible and that a data migration or mass update is required before changing the type. Require an explicit mapping where needed; never suggest truncation or an unverified cast as a safe conversion. Since `pg_stats` is not a complete row-by-row check, state that the data must be validated before applying the change and provide a query to find incompatible rows. If statistics are unavailable, do not claim the conversion is safe.
 
 ## **Here is the DDL to analyze**  
 ```sql
@@ -778,12 +780,82 @@ def get_configured_table_prompt_template(config_key: str, default_template: str)
     return template
 
 
-def analyze_table_format(ddl: str) -> str:
+def format_table_design_statistics(table_stats=None, column_stats=None) -> str:
+    """Format the Table Advisor's live PostgreSQL statistics for an LLM prompt."""
+    sections = []
+    if table_stats:
+        excluded_fields = {"relid", "schemaname", "relname"}
+        table_values = {
+            stat.get("column"): {
+                "value": stat.get("value"),
+                "meaning": stat.get("comment"),
+            }
+            for stat in table_stats
+            if stat.get("column") not in excluded_fields and stat.get("value") is not None
+        }
+        if table_values:
+            sections.append(
+                "### Table activity and maintenance (`pg_stat_all_tables`)\n"
+                "```json\n"
+                + json.dumps(table_values, indent=2, ensure_ascii=False)
+                + "\n```"
+            )
+        else:
+            sections.append(
+                "### Table activity and maintenance (`pg_stat_all_tables`)\n"
+                "No table activity statistics were available for this relation."
+            )
+    else:
+        sections.append(
+            "### Table activity and maintenance (`pg_stat_all_tables`)\n"
+            "No table activity statistics were available for this relation."
+        )
+
+    if column_stats and column_stats.get("columns"):
+        column_values = {
+            key: value
+            for key, value in column_stats.items()
+            if key in {"table", "estimated_rows", "last_analyze", "last_autoanalyze", "columns"}
+        }
+        sections.append(
+            "### Column distributions (`pg_stats`)\n"
+            "```json\n"
+            + json.dumps(column_values, indent=2, ensure_ascii=False)
+            + "\n```"
+        )
+    else:
+        sections.append(
+            "### Column distributions (`pg_stats`)\n"
+            "No column statistics were available. Run ANALYZE on the table if fresh column statistics are needed."
+        )
+
+    return (
+        "## Live PostgreSQL statistics\n"
+        "Use these values to assess approximate table size, column cardinality, null fractions, "
+        "value skew, correlation, and maintenance freshness. PostgreSQL statistics are estimates; "
+        "activity counters are cumulative since the statistics reset and do not by themselves "
+        "establish a workload rate. Do not infer business meaning or data validity from distributions alone.\n\n"
+        "MANDATORY DATA TYPE MIGRATION CHECK: Before recommending a type or size change, inspect "
+        "the target column's observed values and compare them with the proposed representation. "
+        "If any reported value is incompatible, explicitly flag the required cleanup or mass update "
+        "and provide an explicit mapping where applicable; never suggest silently truncating values "
+        "or treating an unverified cast as safe. `pg_stats` is not exhaustive, so require a "
+        "row-by-row validation query before the ALTER and do not claim that a conversion is safe "
+        "based on statistics alone. If column statistics are missing, say that compatibility is unknown.\n\n"
+        + "\n\n".join(sections)
+    )
+
+
+def analyze_table_format(ddl: str, table_stats=None, column_stats=None) -> str:
     template = get_configured_table_prompt_template(
         "LLM_TABLE_RFC_PROMPT_TEMPLATE",
         get_default_table_rfc_prompt_template(),
     )
-    return render_table_prompt_template(ddl=ddl, template=template)
+    prompt = render_table_prompt_template(ddl=ddl, template=template)
+    statistics_context = format_table_design_statistics(table_stats, column_stats)
+    if statistics_context:
+        prompt += "\n\n" + statistics_context
+    return prompt
 
 
 def analyze_with_sql_quide(ddl: str, guidelines: str) -> str:

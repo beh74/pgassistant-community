@@ -187,7 +187,8 @@ def route_template(template: str):
                 f"home/{template}",
                 segment=segment,
                 llm_uri=config.get_config_value("LOCAL_LLM_URI"),
-                llm_api_key=config.get_config_value("OPENAI_API_KEY"),
+                llm_api_key_configured=bool(config.get_config_value("OPENAI_API_KEY")),
+                clear_llm_api_key=False,
                 llm_model=config.get_config_value("OPENAI_API_MODEL"),
                 llm_ollama_parameters=json.dumps(
                     config.get_config_value("LLM_OLLAMA_PARAMETERS", {}), indent=2
@@ -215,7 +216,11 @@ def route_template(template: str):
             )
         elif segment == "llm.html" and request.method == 'POST':
             llm_uri = request.form.get("llm_uri")
-            llm_api_key = request.form.get("llm_api_key")
+            stored_api_key = config.get_config_value("OPENAI_API_KEY", "") or ""
+            entered_api_key = (request.form.get("llm_api_key") or "").strip()
+            clear_llm_api_key = request.form.get("clear_llm_api_key") == "on"
+            llm_api_key = entered_api_key or ("" if clear_llm_api_key else None)
+            llm_api_key_configured = bool(stored_api_key)
             llm_model = request.form.get("llm_model")
             llm_verify_ssl = request.form.get("llm_disable_ssl_verification") != "on"
             llm_sql_guidelines = request.form.get("llm_sql_guidelines", "")
@@ -252,7 +257,8 @@ def route_template(template: str):
                     f"home/{template}",
                     segment=segment,
                     llm_uri=llm_uri,
-                    llm_api_key=llm_api_key,
+                    llm_api_key_configured=llm_api_key_configured,
+                    clear_llm_api_key=clear_llm_api_key,
                     llm_model=llm_model,
                     llm_ollama_parameters=llm_ollama_parameters_raw,
                     llm_openai_parameters=llm_openai_parameters_raw,
@@ -284,7 +290,10 @@ def route_template(template: str):
                 f"home/{template}",
                 segment=segment,
                 llm_uri=llm_uri,
-                llm_api_key=llm_api_key,
+                llm_api_key_configured=(
+                    bool(entered_api_key) or (bool(stored_api_key) and not clear_llm_api_key)
+                ),
+                clear_llm_api_key=False,
                 llm_model=llm_model,
                 llm_ollama_parameters=json.dumps(llm_ollama_parameters, indent=2),
                 llm_openai_parameters=json.dumps(llm_openai_parameters, indent=2),

@@ -2462,7 +2462,7 @@ function myButtonDDL(el) {
 
 <script type="module">
   
-  import mermaid from '{{ config.ASSETS_ROOT }}/js/mermaid.esm.min.mjs';
+  import mermaid, { renderMermaid as renderThemedMermaid } from '{{ config.ASSETS_ROOT }}/js/pgassistant-mermaid.mjs';
 
   mermaid.initialize({
     startOnLoad: false,
@@ -2478,9 +2478,7 @@ function myButtonDDL(el) {
     if (!target) return;
 
     try {
-      await mermaid.run({
-        querySelector: '#graph pre.mermaid'
-      });
+      await renderThemedMermaid('#graph pre.mermaid');
       mermaidRendered = true;
     } catch (err) {
       console.error('Mermaid render failed:', err);

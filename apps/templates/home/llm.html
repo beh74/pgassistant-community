@@ -55,6 +55,11 @@
     max-width: 980px;
   }
 
+  #llm_api_key::-ms-reveal,
+  #llm_api_key::-ms-clear {
+    display: none;
+  }
+
   .llm-card {
     background: rgba(255, 255, 255, .92);
     border: 1px solid var(--ga-border, #dbe4ef);
@@ -439,12 +444,21 @@
 
                   <div class="llm-field">
                     <label class="form-label" for="llm_api_key">API Key</label>
-                    <div class="input-group">
-                      <input class="form-control" value="{{ llm_api_key }}" id="llm_api_key" name="llm_api_key" type="password">
-                      <button type="button" class="btn btn-outline-secondary llm-input-action" id="toggleApiKey" aria-label="Toggle API key visibility">
-                        <i class="bi bi-eye"></i>
-                      </button>
+                    <input class="form-control" value="" id="llm_api_key" name="llm_api_key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+                    <div class="form-text">
+                      {% if llm_api_key_configured %}
+                        A key is saved. Leave this field empty to keep it, or enter a new key to replace it.
+                      {% else %}
+                        No API key is saved. Enter a key if your provider requires one.
+                      {% endif %}
+                      For security, the key is never displayed or restored into this field.
                     </div>
+                    {% if llm_api_key_configured %}
+                    <div class="form-check mt-2">
+                      <input class="form-check-input" type="checkbox" id="clear_llm_api_key" name="clear_llm_api_key" {% if clear_llm_api_key %}checked{% endif %}>
+                      <label class="form-check-label" for="clear_llm_api_key">Remove the saved API key when saving</label>
+                    </div>
+                    {% endif %}
                   </div>
 
                   <div class="llm-field llm-action-field">
@@ -557,18 +571,18 @@
                   <div class="llm-section-icon"><i class="bi bi-file-text"></i></div>
                   <div>
                     <div class="llm-section-title">RFC prompt</div>
-                    <div class="llm-section-subtitle">Template used to analyze table structures against RFCs and standards.</div>
+                    <div class="llm-section-subtitle">Template used to analyze table structures against RFCs and standards. Live statistics and a data type migration-safety check are added automatically.</div>
                   </div>
                 </div>
 
                 <div class="llm-field">
                   <label class="form-label" for="llm_table_rfc_prompt_template">
                     <span>Prompt template</span>
-                    <span class="llm-help-icon" data-bs-toggle="tooltip" title="Place {{ '{{DDL}}' }} where pgAssistant should inject the generated table DDL.">?</span>
+                    <span class="llm-help-icon" data-bs-toggle="tooltip" title="Place {{ '{{DDL}}' }} where pgAssistant should inject the generated table DDL. Live statistics are appended automatically; no statistics placeholder is needed.">?</span>
                   </label>
                   <textarea class="form-control llm-template-textarea" id="llm_table_rfc_prompt_template" name="llm_table_rfc_prompt_template" rows="20" spellcheck="false">{{ llm_table_rfc_prompt_template }}</textarea>
                   <div class="form-text">
-                    Must contain <code>{{ '{{DDL}}' }}</code>. Leave empty or reset to use the original pgAssistant template.
+                    Must contain <code>{{ '{{DDL}}' }}</code>. Table activity from <code>pg_stat_all_tables</code> and column distributions from <code>pg_stats</code> are appended after this template when available, with a mandatory check for incompatible values before type changes. Leave empty or reset to use the pgAssistant default.
                   </div>
                   <div class="llm-template-actions">
                     <button class="btn btn-outline-secondary btn-sm" type="button" id="resetRfcPromptTemplate">
@@ -633,14 +647,14 @@ document.addEventListener("DOMContentLoaded", function () {
     new bootstrap.Tooltip(el);
   });
 
-  const toggleBtn = document.getElementById("toggleApiKey");
   const apiKeyInput = document.getElementById("llm_api_key");
-
-  if (toggleBtn && apiKeyInput) {
-    toggleBtn.addEventListener("click", () => {
-      const isHidden = apiKeyInput.type === "password";
-      apiKeyInput.type = isHidden ? "text" : "password";
-      toggleBtn.innerHTML = isHidden ? '<i class="bi bi-eye-slash"></i>' : '<i class="bi bi-eye"></i>';
+  const clearApiKeyCheckbox = document.getElementById("clear_llm_api_key");
+  if (apiKeyInput) {
+    ["copy", "cut", "contextmenu", "dragstart"].forEach(eventName => {
+      apiKeyInput.addEventListener(eventName, event => event.preventDefault());
+    });
+    apiKeyInput.addEventListener("input", () => {
+      if (apiKeyInput.value && clearApiKeyCheckbox) clearApiKeyCheckbox.checked = false;
     });
   }
 
@@ -702,6 +716,7 @@ document.addEventListener("DOMContentLoaded", function () {
       body: JSON.stringify({
         llm_uri: uriField.value.trim(),
         llm_api_key: apiKeyField.value.trim(),
+        clear_saved_api_key: Boolean(clearApiKeyCheckbox?.checked),
         llm_verify_ssl: !disableSslVerificationField.checked
       })
     });

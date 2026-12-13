@@ -1,3 +1,11 @@
+## [4.2.1] - 2026-12-13
+
+- Fix dark-mode rendering in the LLM chat, Mermaid graphs.
+- Add PDF export for LLM chat conversations, including the initial prompt and visible thinking output.
+- Document recommended parameters for selected LLMs.
+- Include table and column statistics in table design LLM prompts.
+
+
 ## [4.2] - 2026-12-11
 
 - This release focuses on LLM usage, introducing a chat-style interface and configurable LLM-specific settings.

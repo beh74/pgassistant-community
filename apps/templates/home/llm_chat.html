@@ -7,8 +7,8 @@
 <style>
   .llm-chat-page { padding: clamp(.75rem, 1.8vw, 1.5rem); min-height: calc(100vh - 1px); background: var(--ga-bg, #f4f7fb); font-size: .875rem; line-height: 1.6; }
   .llm-chat-shell { width: 100%; max-width: none; margin: 0; }
-  .llm-chat-card { overflow: hidden; background: #fff; border: 1px solid var(--ga-border, #dbe4ef); border-radius: 1.1rem; box-shadow: var(--ga-shadow-md, 0 18px 48px rgba(15,23,42,.09)); }
-  .llm-chat-heading { padding: 1.25rem 1.4rem; border-bottom: 1px solid var(--ga-border, #dbe4ef); }
+  .llm-chat-card { overflow: hidden; background: var(--ga-surface, #fff); border: 1px solid var(--ga-border, #dbe4ef); border-radius: 1.1rem; box-shadow: var(--ga-shadow-md, 0 18px 48px rgba(15,23,42,.09)); color: var(--ga-text, #0f172a); }
+  .llm-chat-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 1.25rem 1.4rem; border-bottom: 1px solid var(--ga-border, #dbe4ef); }
   .llm-chat-heading h1 { margin: 0; color: var(--ga-text, #0f172a); font-size: 1.1rem; font-weight: 750; line-height: 1.4; }
   .llm-chat-heading p { margin: .35rem 0 0; color: var(--ga-muted, #64748b); font-size: .82rem; }
   .llm-chat-tabs { display: flex; gap: .35rem; padding: .6rem 1rem 0; border-bottom: 1px solid var(--ga-border, #dbe4ef); }
@@ -16,24 +16,24 @@
   .llm-chat-tab.active { border-bottom-color: var(--ga-primary, #2563eb); color: var(--ga-primary-dark, #1d4ed8); }
   .llm-chat-panel { display: none; }
   .llm-chat-panel.active { display: block; }
-  .llm-chat-thread { display: grid; align-content: start; gap: 1.1rem; min-height: 24rem; max-height: 68vh; overflow-y: auto; padding: 1.25rem clamp(1rem, 2.2vw, 2rem); background: linear-gradient(180deg,#f8fafc,#f3f7fc); font-size: .875rem; line-height: 1.6; }
+  .llm-chat-thread { display: grid; align-content: start; gap: 1.1rem; min-height: 24rem; max-height: 68vh; overflow-y: auto; padding: 1.25rem clamp(1rem, 2.2vw, 2rem); background: linear-gradient(180deg,var(--ga-surface-soft, #f8fafc),var(--ga-bg, #f3f7fc)); color: var(--ga-text, #334155); font-size: .875rem; line-height: 1.6; }
   .llm-chat-message { display: flex; gap: .7rem; max-width: 100%; }
   .llm-chat-message.user { width: 100%; max-width: 100%; justify-self: stretch; justify-content: flex-start; flex-direction: row-reverse; }
   .llm-chat-message.assistant { width: 100%; align-items: flex-start; }
-  .llm-chat-avatar { flex: 0 0 2rem; width: 2rem; height: 2rem; display: grid; place-items: center; border-radius: 50%; background: #dbeafe; color: #1d4ed8; font-size: .8rem; font-weight: 900; }
-  .llm-chat-message.user .llm-chat-avatar { background: #e2e8f0; color: #334155; }
+  .llm-chat-avatar { flex: 0 0 2rem; width: 2rem; height: 2rem; display: grid; place-items: center; border-radius: 50%; background: var(--ga-primary-soft, #dbeafe); color: var(--ga-primary-dark, #1d4ed8); font-size: .8rem; font-weight: 900; }
+  .llm-chat-message.user .llm-chat-avatar { background: var(--ga-surface-soft, #e2e8f0); color: var(--ga-muted-strong, #334155); }
   .llm-chat-assistant-body { width: 100%; min-width: 0; }
-  .llm-chat-thinking { margin: 0 0 .85rem; padding: .6rem .85rem; border: 1px solid #ddd6fe; border-left: 3px solid #8b5cf6; border-radius: .7rem; background: #f5f3ff; color: #475569; }
-  .llm-chat-thinking summary { color: #6d28d9; font-size: .86rem; font-weight: 800; cursor: pointer; }
+  .llm-chat-thinking { margin: 0 0 .85rem; padding: .6rem .85rem; border: 1px solid var(--ga-purple, #c6b0e6); border-left: 3px solid var(--ga-purple, #8b5cf6); border-radius: .7rem; background: var(--ga-purple-soft, #f5f3ff); color: var(--ga-text, #475569); }
+  .llm-chat-thinking summary { color: var(--ga-purple, #6d28d9); font-size: .86rem; font-weight: 700; cursor: pointer; }
   .llm-chat-thinking-content { padding-top: .55rem; font-size: .8rem; line-height: 1.55; overflow-wrap: anywhere; }
   .llm-chat-thinking-content :is(p, ul, ol, li) { font-size: .8rem; line-height: 1.55; }
-  .llm-chat-thinking-content :is(h1, h2, h3, h4) { margin: .65rem 0 .3rem; font-size: .9rem; line-height: 1.4; }
+  .llm-chat-thinking-content :is(h1, h2, h3, h4) { margin: .65rem 0 .3rem; color: var(--ga-primary-dark, #0b668f); font-size: .9rem; line-height: 1.4; }
   .llm-chat-thinking-content p:last-child, .llm-chat-thinking-content ul:last-child, .llm-chat-thinking-content ol:last-child, .llm-chat-thinking-content pre:last-child { margin-bottom: 0; }
   .llm-chat-thinking-content pre { overflow-x: auto; padding: .6rem .75rem; border-radius: .5rem; background: #1e1b4b; color: #ede9fe; font-size: .82rem; }
-  .llm-chat-bubble { min-width: 0; padding: .75rem 1rem; border: 1px solid #dbe4ef; border-radius: .2rem 1rem 1rem 1rem; background: #fff; color: #334155; box-shadow: 0 2px 6px rgba(15,23,42,.04); overflow-wrap: anywhere; font-size: .875rem; line-height: 1.6; }
+  .llm-chat-bubble { min-width: 0; padding: .75rem 1rem; border: 1px solid var(--ga-border, #dbe4ef); border-radius: .2rem 1rem 1rem 1rem; background: var(--ga-surface, #fff); color: var(--ga-text, #334155); box-shadow: 0 2px 6px rgba(15,23,42,.04); overflow-wrap: anywhere; font-size: .875rem; line-height: 1.6; }
   .llm-chat-message.assistant .llm-chat-bubble { width: 100%; max-width: none; padding: .15rem 0 .4rem; border: 0; border-radius: 0; background: transparent; box-shadow: none; line-height: 1.6; }
-  .llm-chat-message.user .llm-chat-bubble { flex: 0 1 auto; width: fit-content; max-width: min(82%, 68rem); min-width: 0; border-color: #bfdbfe; border-radius: 1rem .2rem 1rem 1rem; background: #eff6ff; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
-  .llm-chat-bubble h1, .llm-chat-bubble h2, .llm-chat-bubble h3, .llm-chat-bubble h4 { margin: .85rem 0 .4rem; color: #0b668f; font-weight: 650; line-height: 1.4; }
+  .llm-chat-message.user .llm-chat-bubble { flex: 0 1 auto; width: fit-content; max-width: min(82%, 68rem); min-width: 0; border-color: var(--pga-brand-edge, #bfdbfe); border-radius: 1rem .2rem 1rem 1rem; background: var(--ga-primary-soft, #eff6ff); color: var(--ga-text, #334155); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+  .llm-chat-bubble h1, .llm-chat-bubble h2, .llm-chat-bubble h3, .llm-chat-bubble h4 { margin: .85rem 0 .4rem; color: var(--ga-primary-dark, #0b668f); font-weight: 650; line-height: 1.4; }
   .llm-chat-bubble h1 { font-size: 1.15rem; }
   .llm-chat-bubble h2 { font-size: 1.05rem; }
   .llm-chat-bubble h3 { font-size: .95rem; }
@@ -44,23 +44,24 @@
   .llm-chat-bubble p:last-child, .llm-chat-bubble ul:last-child, .llm-chat-bubble ol:last-child, .llm-chat-bubble pre:last-child, .llm-chat-bubble blockquote:last-child { margin-bottom: 0; }
   .llm-chat-bubble pre { overflow-x: auto; margin: .6rem 0 .9rem; padding: .8rem .9rem; border-radius: .65rem; background: #0f172a; color: #e2e8f0; font-size: .78rem; line-height: 1.5; }
   .llm-chat-bubble pre code { color: inherit; }
-  .llm-chat-bubble code:not(pre code) { padding: .08rem .3rem; border-radius: .3rem; background: #eef2f7; color: #be185d; font-size: .9em; }
-  .llm-chat-bubble blockquote { margin: .7rem 0; padding: .25rem .8rem; border-left: 3px solid #93c5fd; color: #64748b; }
-  .llm-chat-bubble a { color: #075985; overflow-wrap: anywhere; }
-  .llm-chat-bubble hr { margin: .9rem 0; border-color: #cbd5e1; opacity: .8; }
+  .llm-chat-bubble code:not(pre code) { padding: .08rem .3rem; border-radius: .3rem; background: var(--ga-surface-soft, #eef2f7); color: var(--ga-red, #be185d); font-size: .9em; }
+  .llm-chat-thinking-content code:not(pre code) { padding: .08rem .3rem; border-radius: .3rem; background: var(--ga-surface-soft, #eef2f7); color: var(--ga-red, #be185d); font-size: .9em; }
+  .llm-chat-bubble blockquote { margin: .7rem 0; padding: .25rem .8rem; border-left: 3px solid var(--ga-primary, #93c5fd); color: var(--ga-muted-strong, #64748b); }
+  .llm-chat-bubble a { color: var(--ga-primary-dark, #075985); overflow-wrap: anywhere; }
+  .llm-chat-bubble hr { margin: .9rem 0; border-color: var(--ga-border-strong, #cbd5e1); opacity: .8; }
   .llm-chat-bubble table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
-  .llm-chat-bubble th, .llm-chat-bubble td { padding: .4rem .55rem; border: 1px solid #dbe4ef; font-size: .8rem; }
-  .llm-chat-bubble th { background: #f1f5f9; }
-  .llm-chat-status { color: #64748b; font-size: .76rem; padding: 0 .25rem; }
-  .llm-chat-status.error { color: #b91c1c; }
+  .llm-chat-bubble th, .llm-chat-bubble td { padding: .4rem .55rem; border: 1px solid var(--ga-border, #dbe4ef); color: var(--ga-text, #334155); font-size: .8rem; }
+  .llm-chat-bubble th { background: var(--ga-primary-soft, #f1f5f9); color: var(--ga-primary-dark, #334155); }
+  .llm-chat-status { color: var(--ga-muted, #64748b); font-size: .76rem; padding: 0 .25rem; }
+  .llm-chat-status.error { color: var(--ga-red, #b91c1c); }
   .llm-chat-composer { padding: 1rem 1.25rem; border-top: 1px solid var(--ga-border, #dbe4ef); }
   .llm-chat-composer textarea { min-height: 3.2rem; max-height: 12rem; resize: vertical; font-size: .82rem; line-height: 1.5; }
   .llm-chat-composer .btn { font-size: .78rem; }
   .llm-query-panel { padding: 1.25rem; }
   .llm-query-entry { margin-bottom: 1rem; }
-  .llm-query-entry h2 { margin: 0 0 .4rem; color: #475569; font-size: .82rem; font-weight: 800; }
-  .llm-query-entry pre { max-height: 34rem; overflow: auto; margin: 0; padding: 1rem; border: 1px solid #dbe4ef; border-radius: .75rem; background: #f8fafc; color: #334155; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .78rem; line-height: 1.5; }
-  @media (max-width: 767.98px) { .llm-chat-thread { min-height: 18rem; max-height: 64vh; padding: .85rem; } .llm-chat-message.user .llm-chat-bubble { max-width: calc(100% - 2.7rem); } .llm-chat-message.assistant .llm-chat-bubble { width: 100%; } }
+  .llm-query-entry h2 { margin: 0 0 .4rem; color: var(--ga-muted-strong, #475569); font-size: .82rem; font-weight: 700; }
+  .llm-query-entry pre { max-height: 34rem; overflow: auto; margin: 0; padding: 1rem; border: 1px solid var(--ga-border, #dbe4ef); border-radius: .75rem; background: var(--ga-surface-soft, #f8fafc); color: var(--ga-text, #334155); white-space: pre-wrap; overflow-wrap: anywhere; font-size: .78rem; line-height: 1.5; }
+  @media (max-width: 767.98px) { .llm-chat-thread { min-height: 18rem; max-height: 64vh; padding: .85rem; } .llm-chat-message.user .llm-chat-bubble { max-width: calc(100% - 2.7rem); } .llm-chat-message.assistant .llm-chat-bubble { width: 100%; } .llm-chat-heading { padding: 1rem; } .llm-chat-export-label { display: none; } }
 </style>
 {% endblock stylesheets %}
 
@@ -69,8 +70,13 @@
   <div class="llm-chat-shell">
     <div class="llm-chat-card">
       <header class="llm-chat-heading">
-        <h1>{{ title }}</h1>
-        <p>Ask follow-up questions after the response finishes. The conversation remains available while this page is open.</p>
+        <div>
+          <h1>{{ title }}</h1>
+          <p>Ask follow-up questions after the response finishes. The conversation remains available while this page is open.</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-primary text-nowrap" id="exportChatButton" disabled>
+          <i class="bi bi-file-earmark-pdf me-1" aria-hidden="true"></i><span class="llm-chat-export-label">Export PDF</span>
+        </button>
       </header>
 
       <nav class="llm-chat-tabs" role="tablist" aria-label="LLM conversation views">
@@ -104,6 +110,7 @@
 <script>
 document.addEventListener("DOMContentLoaded", function () {
   const initialPrompt = {{ llm_prompt|tojson }};
+  const chatTitle = {{ title|tojson }};
   const endpoint = "/api/v1/llm/stream";
   const markdown = window.markdownit({ html: false, linkify: false, breaks: false });
   const thread = document.getElementById("chatThread");
@@ -114,6 +121,8 @@ document.addEventListener("DOMContentLoaded", function () {
   const stopButton = document.getElementById("stopButton");
   const status = document.getElementById("chatStatus");
   const conversation = [{ role: "user", content: initialPrompt }];
+  const transcript = [];
+  const exportButton = document.getElementById("exportChatButton");
   let controller = null;
   let busy = false;
 
@@ -173,6 +182,12 @@ document.addEventListener("DOMContentLoaded", function () {
     input.disabled = value;
     sendButton.disabled = value || !input.value.trim();
     stopButton.classList.toggle("d-none", !value);
+    exportButton.disabled = value;
+  }
+
+  function recordAssistantTurn(answer, thinking) {
+    if (!answer.trim() && !thinking.trim()) return;
+    transcript.push({ role: "assistant", content: answer, thinking });
   }
 
   function dispatchEventFrame(frame, onEvent) {
@@ -258,15 +273,18 @@ document.addEventListener("DOMContentLoaded", function () {
       });
       if (!answer.trim()) throw new Error("The LLM returned an empty response.");
       renderAssistant();
+      recordAssistantTurn(answer, thinking);
       conversation.push({ role: "assistant", content: answer });
       setStatus("Response complete. You can ask another question.");
     } catch (error) {
       if (error.name === "AbortError") {
         renderAssistant();
+        recordAssistantTurn(answer, thinking);
         if (answer.trim()) conversation.push({ role: "assistant", content: answer });
         setStatus(answer.trim() ? "Generation stopped. You can continue with a follow-up." : "Generation stopped.");
       } else {
         renderAssistant();
+        recordAssistantTurn(answer, thinking);
         if (answer.trim()) conversation.push({ role: "assistant", content: answer });
         setStatus(error.message || "The LLM request failed.", true);
       }
@@ -298,6 +316,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const question = input.value.trim();
     if (busy || !question) return;
     conversation.push({ role: "user", content: question });
+    transcript.push({ role: "user", content: question });
     addMessage("user", question);
     addQueryEntry("Follow-up question", question);
     input.value = "";
@@ -312,6 +331,42 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   });
   stopButton.addEventListener("click", () => { if (controller) controller.abort(); });
+
+  exportButton.addEventListener("click", async () => {
+    if (busy) return;
+    const oldStatus = status.textContent;
+    const wasError = status.classList.contains("error");
+    exportButton.disabled = true;
+    setStatus("Preparing PDF export…");
+    try {
+      const response = await fetch("/llm-chat/export.pdf", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "Accept": "application/pdf, application/json" },
+        body: JSON.stringify({ title: chatTitle, prompt: initialPrompt, messages: transcript }),
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || `HTTP ${response.status}`);
+      }
+      const pdfUrl = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      const safeTitle = chatTitle.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "conversation";
+      link.href = pdfUrl;
+      link.download = `pgassistant-llm-chat-${safeTitle}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 1000);
+      setStatus("PDF downloaded.");
+    } catch (error) {
+      setStatus(error.message || "Unable to export the PDF.", true);
+    } finally {
+      exportButton.disabled = busy;
+      if (status.textContent === "Preparing PDF export…") setStatus(oldStatus, wasError);
+    }
+  });
 
   addQueryEntry("Initial query", initialPrompt);
   streamTurn();

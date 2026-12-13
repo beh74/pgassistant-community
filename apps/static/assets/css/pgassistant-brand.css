@@ -297,9 +297,6 @@ body .query-parameter-page .query-parameter-grid { grid-template-columns: repeat
 :root[data-bs-theme="dark"] body :is(.text-metric-warning, .metric-chip .value.text-warning) { color: var(--ga-amber) !important; }
 :root[data-bs-theme="dark"] body .autovac-table-scroll { scrollbar-color: var(--ga-border-strong) var(--ga-surface-soft); }
 :root[data-bs-theme="dark"] body .autovac-table-scroll::-webkit-scrollbar-track { background: var(--ga-surface-soft); }
-:root[data-bs-theme="dark"] body :is(.query-activity-graph-shell, .schema-mermaid-shell) svg :is(.entityBox, .attributeBoxOdd, .attributeBoxEven) { fill: var(--ga-surface-soft) !important; stroke: var(--ga-border-strong) !important; }
-:root[data-bs-theme="dark"] body :is(.query-activity-graph-shell, .schema-mermaid-shell) svg :is(text, .entityLabel, .label, .nodeLabel) { fill: var(--ga-text) !important; color: var(--ga-text) !important; }
-:root[data-bs-theme="dark"] body :is(.query-activity-graph-shell, .schema-mermaid-shell) svg :is(.relationshipLine, .flowchart-link) { stroke: var(--ga-muted) !important; }
 :root[data-bs-theme="dark"] body :is(.maintenance-item, .rank-empty-state, .no-results) { background: var(--ga-surface-soft); border-color: var(--ga-border); }
 :root[data-bs-theme="dark"] body :is(.maintenance-value, .health-details dd) { color: var(--ga-text); }
 :root[data-bs-theme="dark"] body :is(.maintenance-label, .health-details dt) { color: var(--ga-muted-strong); }
@@ -309,9 +306,61 @@ body .query-parameter-page .query-parameter-grid { grid-template-columns: repeat
 :root[data-bs-theme="dark"] body :is(.rank-signal-poor-cache, .rank-signal-temp) { background: var(--ga-primary-soft); color: var(--ga-primary-dark); }
 :root[data-bs-theme="dark"] body .rank-signal-unstable { background: var(--ga-surface-soft); color: var(--ga-muted); }
 :root[data-bs-theme="dark"] body .rank-signal-high-calls { background: var(--ga-green-soft); color: var(--ga-green); }
-:root[data-bs-theme="dark"] body #queryActivityMermaidGraph :is(.attributeBoxOdd, .attributeBoxEven, .entityBox) { fill: var(--ga-surface-soft) !important; stroke: var(--ga-border-strong) !important; }
-:root[data-bs-theme="dark"] body #queryActivityMermaidGraph :is(text, .entityLabel),
-:root[data-bs-theme="dark"] body #queryActivityMermaidGraph :is(.attributeBoxOdd, .attributeBoxEven) ~ text { fill: var(--ga-text) !important; color: var(--ga-text) !important; }
+
+/* Mermaid ER diagrams use SVG shapes for table headers, column rows and relationships. */
+:root[data-bs-theme="dark"] body {
+  --pga-mermaid-level-0: var(--ga-surface-soft);
+  --pga-mermaid-level-1: #20364e;
+  --pga-mermaid-level-2: #24425e;
+  --pga-mermaid-level-3: #2a4f70;
+  --pga-mermaid-level-4: #315d82;
+  --pga-mermaid-level-5: #36688e;
+}
+:root[data-bs-theme="dark"] :is(#mermaidGraph, #schemaMermaidGraph, #queryActivityMermaidGraph) .node {
+  --pga-mermaid-header: var(--ga-primary-soft);
+}
+:root[data-bs-theme="dark"] :is(#mermaidGraph, #schemaMermaidGraph, #queryActivityMermaidGraph) svg .node:is(.load0, .tableSize0, .queryTime0) { --pga-mermaid-header: var(--pga-mermaid-level-0); }
+:root[data-bs-theme="dark"] :is(#mermaidGraph, #schemaMermaidGraph, #queryActivityMermaidGraph) svg .node:is(.load1, .tableSize1, .queryTime1) { --pga-mermaid-header: var(--pga-mermaid-level-1); }
+:root[data-bs-theme="dark"] :is(#mermaidGraph, #schemaMermaidGraph, #queryActivityMermaidGraph) svg .node:is(.load2, .tableSize2, .queryTime2) { --pga-mermaid-header: var(--pga-mermaid-level-2); }
+:root[data-bs-theme="dark"] :is(#mermaidGraph, #schemaMermaidGraph, #queryActivityMermaidGraph) svg .node:is(.load3, .tableSize3, .queryTime3) { --pga-mermaid-header: var(--pga-mermaid-level-3); }
+:root[data-bs-theme="dark"] :is(#mermaidGraph, #schemaMermaidGraph, #queryActivityMermaidGraph) svg .node:is(.load4, .tableSize4, .queryTime4) { --pga-mermaid-header: var(--pga-mermaid-level-4); }
+:root[data-bs-theme="dark"] :is(#mermaidGraph, #schemaMermaidGraph, #queryActivityMermaidGraph) svg .node:is(.tableSize5, .queryTime5) { --pga-mermaid-header: var(--pga-mermaid-level-5); }
+
+:root[data-bs-theme="dark"] :is(#mermaidGraph, #schemaMermaidGraph, #queryActivityMermaidGraph) svg {
+  .node {
+    --pga-mermaid-text: var(--ga-text);
+    --pga-mermaid-node-fill: var(--pga-mermaid-header);
+  }
+  :is(.attributeBoxOdd, .row-rect-odd) { --pga-mermaid-node-fill: var(--ga-surface); }
+  :is(.attributeBoxEven, .row-rect-even) { --pga-mermaid-node-fill: var(--ga-surface-soft); }
+  .node > :is(rect, path.label-container):not(:where(.attributeBoxOdd, .attributeBoxEven)), .entityBox,
+  .node > :is(.outer-path, g.label-container) path[fill]:not([fill="none"]) {
+    fill: var(--pga-mermaid-header, var(--ga-primary-soft)) !important;
+  }
+  :is(.entityBox, .node > rect),
+  .node > :is(.outer-path, g.label-container, .row-rect-odd, .row-rect-even, .divider) path[stroke]:not([stroke="none"]) {
+    stroke: var(--ga-border-strong) !important;
+  }
+  .attributeBoxOdd, .row-rect-odd path[fill]:not([fill="none"]) { fill: var(--ga-surface) !important; }
+  .attributeBoxEven, .row-rect-even path[fill]:not([fill="none"]) { fill: var(--ga-surface-soft) !important; }
+  :is(text, tspan, .entityLabel, .label, .nodeLabel, .edgeLabel, foreignObject *) {
+    fill: var(--ga-text) !important;
+    color: var(--ga-text) !important;
+  }
+  :is(.relationshipLine, .marker, marker > *) { stroke: var(--ga-muted) !important; }
+  marker > circle { fill: var(--ga-surface) !important; }
+  :is(.relationshipLabelBox, .edgeLabel rect) { fill: var(--ga-surface) !important; }
+  :is(.relationshipLabelBox, .edgeLabel, .labelBkg, .edgeLabel p) { background-color: var(--ga-surface) !important; }
+}
+
+:root[data-bs-theme="dark"] body {
+  :is(.schema-size-legend-swatch:nth-child(1), .query-graph-legend-item:nth-child(1) .query-graph-swatch) { background: var(--pga-mermaid-level-0) !important; }
+  :is(.schema-size-legend-swatch:nth-child(2), .query-graph-legend-item:nth-child(2) .query-graph-swatch) { background: var(--pga-mermaid-level-1) !important; }
+  .schema-size-legend-swatch:nth-child(3) { background: var(--pga-mermaid-level-2); }
+  :is(.schema-size-legend-swatch:nth-child(4), .query-graph-legend-item:nth-child(3) .query-graph-swatch) { background: var(--pga-mermaid-level-3) !important; }
+  .schema-size-legend-swatch:nth-child(5) { background: var(--pga-mermaid-level-4); }
+  :is(.schema-size-legend-swatch:nth-child(6), .query-graph-legend-item:nth-child(4) .query-graph-swatch) { background: var(--pga-mermaid-level-5) !important; }
+}
 
 /* Cache efficiency cards and compact, consistent connection metadata. */
 .cache-toolbar { display: flex; align-items: end; flex-wrap: wrap; gap: 16px; margin: 22px 0; padding: 18px; background: var(--ga-surface); border: 1px solid var(--pga-brand-edge); border-radius: 12px; }

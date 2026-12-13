@@ -1285,7 +1285,7 @@
 {% block javascripts %}
 {% if not topqueries_loading and activity_graph %}
 <script type="module">
-  import mermaid from '{{ config.ASSETS_ROOT }}/js/mermaid.esm.min.mjs';
+  import mermaid, { renderMermaid } from '{{ config.ASSETS_ROOT }}/js/pgassistant-mermaid.mjs';
 
   mermaid.initialize({
     startOnLoad: false,
@@ -1359,7 +1359,7 @@
     graph.textContent = source.textContent || 'erDiagram';
     target.replaceChildren(graph);
     try {
-      await mermaid.run({ querySelector: '#queryActivityMermaidGraph .mermaid' });
+      await renderMermaid('#queryActivityMermaidGraph .mermaid');
       captureQueryGraphNaturalSize();
       updateQueryGraphZoom(queryActivityGraphZoom);
       queryActivityGraphRendered = true;

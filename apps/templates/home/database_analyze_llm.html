@@ -542,7 +542,7 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   window.renderSchemaMermaid = async function () {
-    if (!window.mermaidApiReady || !graph || !mermaidSource) return;
+    if (!window.renderThemedMermaid || !graph || !mermaidSource) return;
     graph.innerHTML = "";
     if (mermaidError) {
       mermaidError.classList.add("d-none");
@@ -558,7 +558,7 @@ document.addEventListener("DOMContentLoaded", function () {
     pre.textContent = mermaidSource.textContent || "erDiagram";
     graph.appendChild(pre);
     try {
-      await window.mermaidApi.run({ querySelector: "#schemaMermaidGraph .mermaid" });
+      await window.renderThemedMermaid("#schemaMermaidGraph .mermaid");
       captureMermaidNaturalSize();
       updateMermaidZoom(mermaidZoom);
     } catch (err) {
@@ -578,15 +578,14 @@ document.addEventListener("DOMContentLoaded", function () {
 </script>
 
 <script type="module">
-  import mermaid from '{{ config.ASSETS_ROOT }}/js/mermaid.esm.min.mjs';
+  import mermaid, { renderMermaid } from '{{ config.ASSETS_ROOT }}/js/pgassistant-mermaid.mjs';
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: 'loose',
     maxTextSize: 1000000,
     maxEdges: 2000
   });
-  window.mermaidApi = mermaid;
-  window.mermaidApiReady = true;
+  window.renderThemedMermaid = renderMermaid;
   if (window.renderSchemaMermaid) {
     window.renderSchemaMermaid();
   }

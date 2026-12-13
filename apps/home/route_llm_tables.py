@@ -1,17 +1,21 @@
 # -*- encoding: utf-8 -*-
 """Routes for table-level LLM helpers and table rewrite tools."""
 
+import re
 import traceback
 
 from apps.home import blueprint
-from flask import redirect, render_template, request, session
+from flask import jsonify, redirect, render_template, request, send_file, session
 
 from . import config
 from . import collector_history
+from . import column_statistics
 from . import database
 from . import ddl
 from . import graph_table
 from . import llm
+from . import report_pdf
+from . import table_statistics
 from . import tetris
 
 
@@ -39,12 +43,84 @@ def llm_chat():
     )
 
 
+@blueprint.route('/llm-chat/export.pdf', methods=['POST'])
+def export_llm_chat_pdf():
+    """Export the browser's current prompt and conversation as a PDF."""
+    has_database = bool(session.get("db_name") or session.get("db_uri"))
+    has_collector_target = bool(
+        collector_history.is_configured() and str(session.get("target_id") or "").strip()
+    )
+    if not has_database and not has_collector_target:
+        return jsonify({"error": "Connect a database or select a Collector target."}), 401
+
+    payload = request.get_json(silent=True) or {}
+    title = str(payload.get("title") or "LLM conversation").strip()[:200]
+    initial_prompt = payload.get("prompt")
+    messages = payload.get("messages")
+    if not isinstance(initial_prompt, str) or not initial_prompt.strip():
+        return jsonify({"error": "The initial prompt is required."}), 400
+    if not isinstance(messages, list) or len(messages) > 80:
+        return jsonify({"error": "The conversation must contain at most 80 messages."}), 400
+
+    normalized_messages = []
+    total_chars = len(initial_prompt)
+    for message in messages:
+        if not isinstance(message, dict) or message.get("role") not in ("user", "assistant"):
+            return jsonify({"error": "Messages must have a user or assistant role."}), 400
+        content = message.get("content", "")
+        thinking = message.get("thinking", "")
+        if not isinstance(content, str) or not isinstance(thinking, str):
+            return jsonify({"error": "Message content and thinking text must be strings."}), 400
+        if message["role"] == "user" and not content.strip():
+            return jsonify({"error": "User messages cannot be empty."}), 400
+        total_chars += len(content) + len(thinking)
+        if total_chars > 1_000_000:
+            return jsonify({"error": "The conversation exceeds the PDF export size limit."}), 413
+        normalized_messages.append({
+            "role": message["role"],
+            "content": content,
+            "thinking": thinking,
+        })
+
+    try:
+        pdf = report_pdf.build_llm_chat_pdf(title, initial_prompt, normalized_messages)
+        filename_part = re.sub(r"[^A-Za-z0-9_-]+", "-", title).strip("-_")[:60]
+        filename = f"pgassistant-llm-chat-{filename_part or 'conversation'}.pdf"
+        return send_file(
+            pdf, mimetype="application/pdf", as_attachment=True,
+            download_name=filename,
+        )
+    except Exception:
+        traceback.print_exc()
+        return jsonify({"error": "Unable to generate the conversation PDF."}), 500
+
+
 @blueprint.route('/table_llm/<schema>/<tablename>', methods=['GET','POST'])
 def llm_table(schema: str, tablename:str):
     tables = []
     tables.append (f"{schema}.{tablename}")
     ddl_str = ddl.generate_tables_ddl(tables=tables, database=database.get_resolved_database_name(session), host=session["db_host"], user=session["db_user"],port=session["db_port"],password=session["db_password"])
-    llm_prompt = llm.analyze_table_format(ddl=ddl_str)
+    table_stats = None
+    column_stats = None
+    conn, status = database.connectdb(session)
+    try:
+        if conn is not None and status == "OK":
+            try:
+                table_stats = table_statistics.load_table_statistics(conn, schema, tablename)
+            except Exception as exc:
+                print(f"Unable to load table activity statistics for {schema}.{tablename}: {exc}")
+            try:
+                column_stats = column_statistics.load_column_statistics(conn, schema, tablename)
+            except Exception as exc:
+                print(f"Unable to load column statistics for {schema}.{tablename}: {exc}")
+    finally:
+        if conn is not None:
+            conn.close()
+    llm_prompt = llm.analyze_table_format(
+        ddl=ddl_str,
+        table_stats=table_stats,
+        column_stats=column_stats,
+    )
     if request.method == 'GET':
         mermaid_graph=graph_table.generate_mermaid_table_dependencies_erdiagram(session, f"{schema}.{tablename}")
         return render_template('home/primary_key_llm.html', sql_text=ddl.sql_to_html(ddl_str), table_name=f"{schema}.{tablename}", llm_prompt=llm_prompt, mermaid_code=mermaid_graph, title=f"Analyze table definition for {schema}.{tablename}")

@@ -1,6 +1,7 @@
 services:
   pgassistant:
     image: bertrand73/pgassistant:latest
+    
     restart: always
     environment:
       - OPENAI_API_KEY=nothing

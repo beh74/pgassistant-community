@@ -23,10 +23,10 @@ def sql_to_html(sql_query):
     Returns:
         str: HTML code with syntax highlighting.
     """
-    # Use the SQL lexer and an HTML formatter
-    #formatter = HtmlFormatter(style="colorful", full=True, linenos=False)
+    # Keep the formatter output as an HTML fragment. A full HTML document here
+    # injects global body styles into the surrounding page and breaks dark mode.
     sql_query = remove_pg_catalog_lines(sql_query)
-    formatter = HtmlFormatter(style="colorful", full=True, linenos=False, cssclass="sql-highlight")
+    formatter = HtmlFormatter(style="colorful", full=False, linenos=False, cssclass="sql-highlight")
     highlighted_sql = highlight(sql_query, PostgresLexer(), formatter)
     return remove_restrict_lines(highlighted_sql)
 
