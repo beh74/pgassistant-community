@@ -5,6 +5,8 @@ import json
 import math
 import traceback
 
+import psycopg2
+
 from apps.home import blueprint
 from flask import render_template, request, session, redirect
 from jinja2 import TemplateNotFound
@@ -16,6 +18,40 @@ from . import ddl
 from . import graph
 from . import llm
 from . import sqlhelper
+
+_PLAN_REASONS = {
+    "42P18": "PostgreSQL could not infer a parameter type from the query.",
+    "42P08": "A parameter has an ambiguous type in this query.",
+    "42725": "More than one function or operator matches the supplied argument types.",
+    "42804": "PostgreSQL could not resolve compatible data types for this expression.",
+    "42883": "No function or operator matches this name and these argument types.",
+    "42846": "PostgreSQL cannot convert between the specified types.",
+    "42601": "Check the syntax of the normalized SQL, including parameter placeholders.",
+    "42501": "The current database role lacks a required permission.",
+    "42P01": "Check the relation name, schema and search path in the current database.",
+    "42703": "Check the column names in the current database.",
+    "0A000": "This PostgreSQL server does not support a feature used by this request.",
+    "57014": "Planning was canceled, possibly because of a statement timeout.",
+}
+
+
+def _generic_plan_error(error=None):
+    """Expose the server's primary diagnostic without the SQL or traceback."""
+    code = error.pgcode if error is not None else None
+    if not code or code.startswith("08"):
+        return {
+            "title": "Generic plan unavailable",
+            "reason": "pgAssistant could not retrieve a plan. Check the database connection and try again.",
+            "code": code,
+        }
+    return {
+        "title": "PostgreSQL could not generate a generic plan",
+        "code": code,
+        "message": error.diag.message_primary,
+        "reason": _PLAN_REASONS.get(code),
+        "type_issue": code in {"42P18", "42P08", "42725", "42804", "42883"},
+    }
+
 
 @blueprint.route('/analyze/<querid>', methods=['GET', 'POST'])
 def analyze_query(querid):
@@ -32,6 +68,7 @@ def analyze_query(querid):
             advisor_result = None
             column_statistics = None
             plan_mode = None
+            plan_error = None
             try:
                 pg_major_version = int(str(session.get("version") or 0).split(".")[0])
             except (TypeError, ValueError):
@@ -48,14 +85,19 @@ def analyze_query(querid):
 
             # get informations from pg_stat_statements by queryid
             sql_query = database.get_pgstat_query_by_id(session, querid)
-            if not sql_query.strip():
+            if not sql_query or not sql_query.strip():
                 return render_template(
                     'home/page-404.html',
                     err=f"Query ID {querid} was not found in pg_stat_statements.",
                 ), 404
 
-            # format SQL
-            # sql_query = sqlhelper.get_formated_sql(sql_query)
+            if not sqlhelper.can_analyze_query(sql_query):
+                return (
+                    "Query Analyze requires a single SELECT, INSERT, UPDATE or DELETE "
+                    "statement without an EXPLAIN prefix.",
+                    400,
+                )
+
             tables = sqlhelper.get_tables(sql_query)
 
             # extract parameters list
@@ -90,8 +132,17 @@ def analyze_query(querid):
                     sql_query_analyze = f"EXPLAIN (ANALYZE, BUFFERS, WAL, VERBOSE, SETTINGS, FORMAT JSON) {sql_query}"
 
                 if action in ('analyze', 'generic_plan'):
+                    try:
+                        rows = database.generic_select_with_sql(session, sql_query_analyze)
+                    except psycopg2.Error as error:
+                        if action != 'generic_plan':
+                            raise
+                        plan_error = _generic_plan_error(error)
+                    if action == 'generic_plan' and not rows and not plan_error:
+                        plan_error = _generic_plan_error()
+
+                if action in ('analyze', 'generic_plan') and not plan_error:
                     parameters = {}
-                    rows = database.generic_select_with_sql(session, sql_query_analyze)
 
                     session["full_query"] = sql_query  # Store the full query with parameters in session
 
@@ -182,8 +233,8 @@ def analyze_query(querid):
                     sql_text = ddl.sql_to_html(sql_text)
                     return render_template('home/ddl.html', sql_text=sql_text, tables=tables, query=sql_query)
 
-            else:
-                # try to extract parameters from query
+            if request.method == 'GET' or plan_error:
+                # Restore parameter suggestions when returning to the form.
                 try:
                     genius_parameters = sqlhelper.get_genius_parameters(sql_query, session)
                     #print("Genius parameters extracted:", genius_parameters)
@@ -226,6 +277,7 @@ def analyze_query(querid):
                 advisor_result=advisor_result,
                 queryplan=plan_text,
                 generic_plan_available=generic_plan_available,
+                plan_error=plan_error,
                 plan_mode=plan_mode
             )
         else:

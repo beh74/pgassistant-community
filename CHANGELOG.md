@@ -1,3 +1,9 @@
+## [4.2.2] - 2026-12-17
+
+- Prevent nested `EXPLAIN` statements in Rank Queries, Query Activities and Query Analyze (#24).
+- Show the PostgreSQL error message and SQLSTATE code when generic plan generation fails.
+- Display boolean values as `TRUE` and `FALSE` in Query Analyze suggestions and Table Advisor statistics.
+
 ## [4.2.1] - 2026-12-13
 
 - Fix dark-mode rendering in the LLM chat, Mermaid graphs.

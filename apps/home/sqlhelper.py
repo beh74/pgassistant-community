@@ -7,11 +7,37 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 import psycopg2
+from pglast import ast, parse_sql
+from pglast.parser import ParseError
 from sql_metadata import Parser
 from sql_formatter.core import format_sql
 
 from . import database
 from . import analyze_param
+from .column_statistics import postgres_boolean
+
+
+def can_analyze_query(query: str) -> bool:
+    """Only wrap a single supported PostgreSQL statement in EXPLAIN."""
+    if not isinstance(query, str) or not query.strip():
+        return False
+
+    try:
+        statements = parse_sql(query)
+    except ParseError:
+        # pg_stat_statements can replace typed literals with e.g. DATE $1.
+        normalized = normalize_query_for_parameter_analysis(query)
+        if normalized == query:
+            return False
+        try:
+            statements = parse_sql(normalized)
+        except ParseError:
+            return False
+
+    return len(statements) == 1 and isinstance(
+        statements[0].stmt,
+        (ast.SelectStmt, ast.InsertStmt, ast.UpdateStmt, ast.DeleteStmt),
+    )
 
 
 def get_tables(query):
@@ -125,6 +151,7 @@ def fetch_column_data(table, column, data_type, session):
     """
     Fetch up to 10 rows from a specific column of a table and return the result as a typed JSON array.
     """
+    is_boolean = (data_type or "").strip().lower() in ("boolean", "bool")
     try:
         conn, msg = database.connectdb(session)
         if "OK" in msg:
@@ -148,6 +175,8 @@ def fetch_column_data(table, column, data_type, session):
                 if row and row[0]:
                     values_common = parse_most_common_vals(row[0])
                     if len(values_common) > 0:
+                        if is_boolean:
+                            return [postgres_boolean(value) for value in values_common]
                         return values_common
 
                 query = f"SELECT {column} FROM {table} LIMIT 10;"
@@ -161,8 +190,8 @@ def fetch_column_data(table, column, data_type, session):
                         return int(value)
                     elif data_type in ("real", "double precision", "numeric"):
                         return float(value)
-                    elif data_type in ("boolean",):
-                        return bool(value)
+                    elif is_boolean:
+                        return postgres_boolean(value)
                     else:
                         return str(value)
 

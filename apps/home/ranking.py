@@ -2,6 +2,9 @@
 
 import math
 
+from pglast import scan
+from pglast.parser import ParseError
+
 
 def _to_float(value, default=0.0):
     """Convert a raw database value to float while tolerating empty fields."""
@@ -131,7 +134,21 @@ def _should_exclude_query(query: str) -> bool:
         "revoke ",
     )
 
-    return normalized.startswith(excluded_prefixes)
+    if normalized.startswith(excluded_prefixes):
+        return True
+
+    # Ignore leading comments when filtering utility commands from the ranking.
+    if normalized.startswith(("/*", "--", ";")):
+        try:
+            first = next(
+                (token for token in scan(query)
+                 if token.name not in ("SQL_COMMENT", "C_COMMENT", "ASCII_59")),
+                None,
+            )
+            return first is None or first.name in ("EXPLAIN", "ANALYZE", "ANALYSE")
+        except ParseError:
+            return True
+    return False
 
 
 def rank_queries(rows):

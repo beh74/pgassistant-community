@@ -1,6 +1,15 @@
 """Readable pg_stats data for the Table Advisor."""
 
 
+def postgres_boolean(value):
+    """Decode PostgreSQL boolean output without treating the string 'f' as true."""
+    if value is None or isinstance(value, bool):
+        return value
+    return {"t": True, "f": False, "true": True, "false": False}.get(
+        str(value).strip().lower(), value
+    )
+
+
 def _parse_array(value):
     if value is None or not value.startswith("{") or not value.endswith("}"):
         return []
@@ -42,10 +51,12 @@ SELECT
     s.correlation,
     COALESCE(c.reltuples, 0) AS estimated_rows,
     st.last_analyze,
-    st.last_autoanalyze
+    st.last_autoanalyze,
+    a.atttypid = 'pg_catalog.bool'::regtype AS is_boolean
 FROM pg_catalog.pg_stats AS s
 JOIN pg_catalog.pg_namespace AS n ON n.nspname = s.schemaname
 JOIN pg_catalog.pg_class AS c ON c.relnamespace = n.oid AND c.relname = s.tablename
+JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid AND a.attname = s.attname
 LEFT JOIN pg_catalog.pg_stat_all_tables AS st
   ON st.schemaname = s.schemaname AND st.relname = s.tablename
 WHERE s.schemaname = %s AND s.tablename = %s
@@ -67,9 +78,11 @@ def load_column_statistics(conn, schema_name, table_name):
         (
             column_name, null_frac, avg_width, n_distinct, common_values_text,
             common_freqs_text, histogram_text, correlation, estimated_rows,
-            last_analyze, last_autoanalyze,
+            last_analyze, last_autoanalyze, is_boolean,
         ) = row
         common_values = _parse_array(common_values_text)
+        if is_boolean:
+            common_values = [str(postgres_boolean(value)).upper() for value in common_values]
         common_freqs = _parse_float_array(common_freqs_text)
         histogram = _parse_array(histogram_text)
         n_distinct = float(n_distinct or 0)

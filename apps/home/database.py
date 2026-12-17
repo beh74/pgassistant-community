@@ -721,13 +721,14 @@ def generic_select(db_config, query_id):
     finally:
         con.close()
 
-def generic_select_with_sql(db_config,sql):
-    rows = []
-    con, message = connectdb(db_config)
-    if con:
-       rows=json.loads(db_fetch_json(con,sql))
-       con.close()
-    return rows
+def generic_select_with_sql(db_config, sql):
+    con, _ = connectdb(db_config)
+    if not con:
+        return []
+    try:
+        return json.loads(db_fetch_json(con, sql))
+    finally:
+        con.close()
 
 
 def ensure_pg_stat_statements(con):

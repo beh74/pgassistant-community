@@ -497,9 +497,7 @@
               <div class="activity-card-actions">
                 <div class="activity-query-id text-muted small">Query ID {{ row['queryid'] }}</div>
                 <div class="d-flex justify-content-end gap-2">
-                {% set can_analyze = row['operation_type'] in ['select', 'update', 'delete', 'insert']
-                  and not (row['query'] | trim | upper).startswith('EXPLAIN') %}
-                {% if can_analyze %}
+                {% if row.can_analyze and row.queryid %}
                 <a href="/analyze/{{ row['queryid'] }}" class="btn btn-sm btn-primary">
                   Analyze
                 </a>
@@ -1036,7 +1034,7 @@
       });
 
       entries.forEach(([column, value]) => {
-        if (column === 'query') {
+        if (column === 'query' || column === 'can_analyze') {
           return;
         }
 
@@ -1052,9 +1050,7 @@
         tbody.appendChild(tr);
       });
 
-      if (['select', 'update', 'delete', 'insert'].includes(row.operation_type) &&
-          !(row.query || '').includes('EXPLAIN ANALYZE') &&
-          row.queryid) {
+      if (row.can_analyze && row.queryid) {
         analyzeBtn.classList.remove('d-none');
         analyzeBtn.onclick = function () {
           location.href = `/analyze/${row.queryid}`;

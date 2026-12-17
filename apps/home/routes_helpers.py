@@ -313,7 +313,8 @@ def handle_topqueries_get(template: str, segment: str, tablename: str = None):
                 relation_names=relation_names,
                 excluded_names=pga_tables,
             )
-            row['operation_type'] = sqlhelper.get_sql_type(row['query'])
+            row['operation_type'] = sqlhelper.get_sql_type(query)
+            row['can_analyze'] = sqlhelper.can_analyze_query(query)
 
         # Ignore statements whose parsed relations were exclusively internal.
         # Statements without any parseable relation remain visible.
@@ -374,6 +375,8 @@ def handle_rank_queries_get(template: str, segment: str):
     if session.get("db_name"):
         rows = database.get_rank_queries(session)
         ranked_queries = ranking.rank_queries(rows)
+        for row in ranked_queries:
+            row["can_analyze"] = sqlhelper.can_analyze_query(row.get("query"))
         return render_template(
             f"home/{template}",
             segment=segment,

@@ -415,9 +415,13 @@
 
                 <div class="rank-query-actions">
                   {% if row.queryid is defined and row.queryid %}
-                    <a href="/analyze/{{ row['queryid'] }}" class="btn btn-sm btn-primary">
-                      Analyze
-                    </a>
+                    {% if row.can_analyze %}
+                      <a href="/analyze/{{ row['queryid'] }}" class="btn btn-sm btn-primary">
+                        Analyze
+                      </a>
+                    {% else %}
+                      <button type="button" class="btn btn-sm btn-primary" disabled>Analyze</button>
+                    {% endif %}
                     {% if collector_history_enabled %}
                     <button
                       type="button"
